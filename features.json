@@ -1212,7 +1212,8 @@
       ],
       "check": "check.sh --full green (236 contract tests)",
       "commit": "8381364",
-      "pending": "R224 R245 and R236 R245 tests (seat_unavailable, transfer_limit_reached) run with F22/F23; the 8381364 commit body wrongly lists them as green"
+      "pending": "R224 R245 and R236 R245 tests (seat_unavailable, transfer_limit_reached) run with F22/F23; the 8381364 commit body wrongly lists them as green",
+      "pending_resolved": "ran green with F22 in scope (cbca29c)"
     }
   },
   {
@@ -1246,8 +1247,23 @@
       "commerce.test.ts > R222 R224: a seat held by an expired order is available again",
       "commerce.test.ts > R237 R230: a transferred seated ticket keeps its seat"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "commerce.test.ts > R217 R218 R219 R221: seated types take seats instead of quantity; labels are validated; seated and remaining",
+        "commerce.test.ts > R220: PATCH with seats or quantity on a seated type returns 400; other fields still change",
+        "commerce.test.ts > R222 R226: the seat map shows available, held and sold; tickets carry their seat",
+        "commerce.test.ts > R223 R224: wrong line shapes, unknown or repeated seats are 400; max_per_order counts seats",
+        "commerce.test.ts > R224 R245: if any seat is taken, the order gets 409 seat_unavailable and holds nothing",
+        "commerce.test.ts > R225: the same key with the seats in another order replays the original order",
+        "commerce.test.ts > R227: overlapping seat orders at once: each seat goes to at most one order, every response is 201 or 409",
+        "commerce.test.ts > R227: 20 buyers for the same seat at once \u2192 exactly one gets it",
+        "commerce.test.ts > R222 R224: a seat held by an expired order is available again",
+        "commerce.test.ts > R237 R230: a transferred seated ticket keeps its seat"
+      ],
+      "check": "check.sh --full green (323 contract tests)",
+      "commit": "cbca29c"
+    }
   },
   {
     "id": "F23",
@@ -1298,7 +1314,8 @@
       ],
       "check": "check.sh --full green (251 contract tests)",
       "commit": "0a7cb2f",
-      "pending": "R237 R230 seated-transfer test runs with F22"
+      "pending": "R237 R230 seated-transfer test runs with F22",
+      "pending_resolved": "ran green with F22 in scope (cbca29c)"
     }
   }
 ]
