@@ -24,7 +24,7 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 |---|---|
 | **Stop hook** runs `check.sh --full` on any changed tree; failure = exit 2, Claude keeps working | Definition of done, security and concurrency baselines (CLAUDE.md) |
 | **PreToolUse hook** blocks edits to `tests/contract/**` while locked, and always to `.claude/settings*.json`, `.claude/hooks/**`, `.harness/contract-lock` | Skills describe procedures and stop points; Nate triggers each (`disable-model-invocation: true`) |
-| **check.sh lock backstop**: fails if `tests/contract` hash ≠ `.harness/contract-lock` | Reviewers are read-only subagents (`tools: Read, Grep, Glob`); their findings are advice |
+| **check.sh lock backstop**: fails if `tests/contract` hash ≠ `.harness/contract-lock`. **check.sh traceability**: fails if the README table differs from what `scripts/traceability.sh` generates from `features.json` | Reviewers are read-only subagents (`tools: Read, Grep, Glob`); their findings are advice |
 | **Deny rules**: reading/editing `.env*`, `secrets/**`; running the lock scripts. **Ask**: `git push` | Docs updated with each feature |
 
 ## Files
@@ -42,6 +42,7 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 | `.harness/commands.env` | The only stack-specific file. Empty key = step skipped with a notice. |
 | `.harness/contract-lock` | Present = contract tests locked; holds their hash. |
 | `scripts/check.sh` | `--fast` typecheck/lint/unit; `--full` adds the contract tests in scope if `APP_URL` answers; `--all` adds the whole contract suite. Exit 3 = passed but contract skipped (never cached as green). |
+| `scripts/traceability.sh` | Generates the README spec traceability table from `features.json` (between markers); `--check` is part of every `check.sh` run. Added on the day (11:58) after the hand-kept table fell behind `/contract-tests`. |
 | `scripts/contract-lock.sh`, `contract-unlock.sh` | Human gate, run by Nate with `!` so it is visible in the chat log. |
 | `scripts/clean-clone-check.sh` | Clone HEAD to a temp dir, `docker compose up --build --wait`, contract tests, `down -v`. |
 | `scripts/load.sh`, `load/smoke.js` | k6 (Docker) smoke: <1% failures, no 5xx, p95 < 500 ms. |

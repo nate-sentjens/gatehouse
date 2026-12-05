@@ -120,7 +120,7 @@ hook_tests() {
 
   # 12: contract scope. A fake runner applies -t like vitest; fixtures hold the test list.
   d="$(mkrepo)"
-  cp "$FIX/contract-features.json" "$d/features.json"
+  cp "$FIX/contract-features.json" "$d/features.json"; (cd "$d" && scripts/traceability.sh >/dev/null)
   setenv "$d" CONTRACT_CMD "node harness-tests/fixtures/fake-contract.cjs"
   echo 'CONTRACT_LIST_CMD="cat harness-tests/fixtures/contract-list.json"' >> "$d/.harness/commands.env"
   (cd "$d" && python3 -m http.server 18990 >/dev/null 2>&1 & echo $! > "$d/.srv")
@@ -133,6 +133,7 @@ hook_tests() {
   cfull;  check "12b active FA -> exactly its two tests (nested describe too), not the cross-feature one" \
     "[[ $RC -eq 0 && \"\$ran\" == \$'FA auth > R1: one\nFA auth > nested > R2: two' ]]"
   jq '(.[] | select(.id=="FA") | .passes) = true' "$FIX/contract-features.json" > "$d/features.json"
+  (cd "$d" && scripts/traceability.sh >/dev/null)
   echo FB > "$d/.harness/active-feature"
   cfull;  check "12c FA passing + FB active -> cross-feature and regex-special names run; failing one fails" \
     "[[ $RC -eq 1 && \$(grep -c . <<<\"\$ran\") -eq 4 && \"\$ran\" == *cross-feature* && \"\$ran\" == *FAILME* && \"\$ran\" != *'no R-id'* ]]"
@@ -140,6 +141,24 @@ hook_tests() {
   sed -i.bak 's#^CONTRACT_LIST_CMD=.*#CONTRACT_LIST_CMD="false"#' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
   cfull;  check "12e test listing fails -> check fails, not silently skipped" "[[ $RC -eq 1 && \"\$ERR\" == *'could not list'* && -z \"\$ran\" ]]"
   kill "$(cat "$d/.srv")" 2>/dev/null
+  rm -rf "$d"
+
+  # 13: README traceability table is generated from features.json and enforced by check.sh.
+  d="$(mkrepo)"
+  cp "$FIX/contract-features.json" "$d/features.json"
+  # shellcheck disable=SC2034  # ERR is read inside check's eval
+  cfast() { ERR="$(cd "$d" && scripts/check.sh --fast 2>&1)"; RC=$?; }
+  cfast;  check "13a features.json changed, table not regenerated -> check.sh fails" "[[ $RC -eq 1 && \"\$ERR\" == *'out of date'* ]]"
+  (cd "$d" && scripts/traceability.sh >/dev/null)
+  cfast;  check "13b after scripts/traceability.sh -> check.sh passes" "[[ $RC -eq 0 ]]"
+  jq '(.[] | select(.id=="FA")) |= (.passes = true | .evidence = {commit: "abcdef1234567"})' "$FIX/contract-features.json" > "$d/features.json"
+  cfast;  check "13c feature marked passing, table stale -> fails" "[[ $RC -eq 1 ]]"
+  (cd "$d" && scripts/traceability.sh >/dev/null)
+  check "13d regenerated row shows passing with the evidence commit" "grep -q 'FA .*passing (\`abcdef1\`)' '$d/README.md'"
+  sed -i.bak -E '/traceability:start/,/traceability:end/ s/ \| /    |    /g' "$d/README.md" && rm -f "$d/README.md.bak"
+  cfast;  check "13e column padding changes (formatter) -> still passes" "[[ $RC -eq 0 ]]"
+  sed -i.bak '/traceability:start/d' "$d/README.md" && rm -f "$d/README.md.bak"
+  cfast;  check "13f markers missing -> fails" "[[ $RC -eq 1 && \"\$ERR\" == *markers* ]]"
   rm -rf "$d"
 }
 

@@ -43,12 +43,13 @@ other test, and the evidence is recorded.
    changed files (`git diff --name-only`), and SPEC.md. Fix every
    correctness gap it reports; re-run step 3.
 5. Update docs: `docs/API.md` (endpoints as built), `docs/ARCHITECTURE.md` if
-   structure changed, `DECISIONS.md` for any choice made, README
-   traceability table row(s).
+   structure changed, `DECISIONS.md` for any choice made.
 6. Update `features.json` for this feature: `passes: true` only if its
    contract tests passed in step 3; `evidence`: `{ "tests": [names],
    "check": "check.sh --full green", "commit": "<sha>" }`. (Commit first,
    then record the SHA in a follow-up amend-free commit or the next slice.)
+   Then run `scripts/traceability.sh` to regenerate the README table;
+   `check.sh` fails while it is out of date. Never edit the table by hand.
 7. Commit: `feat(R<n>[,R<m>]): <what>`; body lists tests made green.
 
 ## STOP

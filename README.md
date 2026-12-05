@@ -73,20 +73,27 @@ See `HARNESS.md`.
 
 ## Spec traceability
 
-| Feature                    | R-ids             | Contract tests | Status      |
-| -------------------------- | ----------------- | -------------- | ----------- |
-| F1 Runtime contract        | R1–R16, R157      | —              | not started |
-| F2 Auth                    | R29–R38           | —              | not started |
-| F3 Orgs and members        | R17–R27, R39–R47  | —              | not started |
-| F4 Events and time zones   | R28, R48–R62      | —              | not started |
-| F5 Ticket types            | R63–R68           | —              | not started |
-| F6 Orders and idempotency  | R74–R87, R98–R103 | —              | not started |
-| F7 Payments and expiry     | R88–R96           | —              | not started |
-| F8 Refunds and ledger      | R104–R115         | —              | not started |
-| F9 Waitlist                | R97, R116–R123    | —              | not started |
-| F10 Check-in and attendees | R124–R128         | —              | not started |
-| F11 Webhooks               | R140–R153         | —              | not started |
-| F12 Event cancellation     | R69–R73           | —              | not started |
-| F13 CSV import/export      | R129–R135         | —              | not started |
-| F14 Cover images           | R136–R139         | —              | not started |
-| F15 Non-functional         | R154–R156, R158   | —              | not started |
+<!-- traceability:start -->
+
+| Feature                                                | R-ids             | Contract tests | Status  |
+| ------------------------------------------------------ | ----------------- | -------------- | ------- |
+| F1 Runtime contract                                    | R1–R16, R157      | 34             | not yet |
+| F2 Register, log in, log out, tokens, login rate limit | R29–R38           | 17             | not yet |
+| F3 Orgs, members, roles and permission rules           | R17–R27, R39–R47  | 49             | not yet |
+| F4 Events                                              | R28, R48–R62      | 30             | not yet |
+| F5 Ticket types and remaining inventory                | R63–R68           | 16             | not yet |
+| F6 Orders                                              | R74–R87, R98–R103 | 33             | not yet |
+| F7 Mock payments, expiry and order cancellation        | R88–R96           | 15             | not yet |
+| F8 Refunds and ledger                                  | R104–R115         | 25             | not yet |
+| F9 Waitlist and promotion on released inventory        | R97, R116–R123    | 18             | not yet |
+| F10 Check-in and attendee list                         | R124–R128         | 14             | not yet |
+| F11 Webhooks                                           | R140–R153         | 23             | not yet |
+| F12 Event cancellation cascade                         | R69–R73           | 5              | not yet |
+| F13 Attendee CSV import and export                     | R129–R135         | 13             | not yet |
+| F14 Event cover images                                 | R136–R139         | 8              | not yet |
+| F15 Non-functional                                     | R154–R156, R158   | 8              | not yet |
+
+Passing: 0 of 15 features. Generated from
+`features.json` by `scripts/traceability.sh`; test names per feature are listed there.
+
+<!-- traceability:end -->

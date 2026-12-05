@@ -64,7 +64,7 @@ before the event (tag `harness-pre-event`). See `HARNESS.md`.
 ## Docs (updated with every feature; judges read them)
 Submission requires root `README.md`, `HARNESS.md`, `DECISIONS.md`.
 - `README.md`: run, how to run tests, architecture, known limitations,
-  harness, spec traceability table (R-id → tests → status).
+  harness, spec traceability table (generated: `scripts/traceability.sh`).
 - `docs/API.md`: every endpoint as built.
 - `docs/ARCHITECTURE.md`: components, data model, request flow, concurrency.
 - `DECISIONS.md`: short ADR entries (context, decision, consequence).
