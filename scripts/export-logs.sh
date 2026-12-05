@@ -5,7 +5,9 @@
 # One exception to "raw": Claude Code writes the logged-in account's email
 # (and org name) into every session's context. Those exact strings, read from
 # the local profile at export time, are replaced with [redacted-account-email]
-# / [redacted-account-org]. Nothing else is changed.
+# / [redacted-account-org]. The local OS username (in home paths such as
+# /Users/<name>/... and their encoded forms) is replaced with "agent".
+# Nothing else is changed.
 # Transcript location: ~/.claude/projects/<cwd with non-alphanumerics -> '-'>/
 #   <session>.jsonl and <session>/subagents/agent-*.jsonl. Worktree sessions
 #   live under the worktree path's own encoded dir (<repo>--claude-worktrees-*).
@@ -35,14 +37,16 @@ if [[ $found -eq 0 ]]; then
   exit 1
 fi
 
-# Redact the account owner's email and org name (see header).
+# Redact the account owner's email, org name and OS username (see header).
 ACCT_JSON="$CONFIG_DIR/.claude.json"; [[ -f "$ACCT_JSON" ]] || ACCT_JSON="$HOME/.claude.json"
 ACCT_EMAIL="$(jq -r '.oauthAccount.emailAddress // empty' "$ACCT_JSON" 2>/dev/null)"
 ACCT_ORG="$(jq -r '.oauthAccount.organizationName // empty' "$ACCT_JSON" 2>/dev/null)"
+LOCAL_USER="$(id -un)"
 find "$OUT" -name '*.jsonl' -print0 | while IFS= read -r -d '' f; do
-  E="$ACCT_EMAIL" O="$ACCT_ORG" perl -pi -e '
+  E="$ACCT_EMAIL" O="$ACCT_ORG" U="$LOCAL_USER" perl -pi -e '
     s/\Q$ENV{E}\E/[redacted-account-email]/gi if length $ENV{E};
-    s/\Q$ENV{O}\E/[redacted-account-org]/g if length($ENV{O}) > 3;' "$f"
+    s/\Q$ENV{O}\E/[redacted-account-org]/g if length($ENV{O}) > 3;
+    s/\Q$ENV{U}\E/agent/gi if length($ENV{U}) > 3;' "$f"
 done
 
 # Index
@@ -52,7 +56,8 @@ done
   echo "Raw Claude Code transcripts (.jsonl) for this repo, exported by"
   echo "\`scripts/export-logs.sh\`. The JSONL format is internal to Claude Code."
   echo "Unmodified except that the logged-in account's email and org name are"
-  echo "replaced with \`[redacted-account-email]\` / \`[redacted-account-org]\`."
+  echo "replaced with \`[redacted-account-email]\` / \`[redacted-account-org]\`, and"
+  echo "the local OS username in home paths is replaced with \`agent\` (/Users/agent/...)."
   echo
   echo "| File | Kind | Session | Started | First user line |"
   echo "|---|---|---|---|---|"

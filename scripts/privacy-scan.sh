@@ -5,7 +5,7 @@
 # (one case-insensitive fixed string per line; '#' comments).
 # Output names the file:line and the denylist entry NUMBER only. It never prints
 # the term or the matching line, so a scan can't leak into a chat transcript.
-# It also checks that commit author and committer emails are GitHub noreply addresses.
+# It also blocks the local OS username (home paths), and checks that commit author and committer emails are GitHub noreply addresses.
 #
 # Usage: scripts/privacy-scan.sh --staged          (git pre-commit hook)
 #        scripts/privacy-scan.sh --range A..B      (git pre-push hook)
@@ -18,8 +18,13 @@ DL="${HARNESS_DENYLIST:-$HOME/.config/harness/denylist.txt}"
 if [[ ! -r "$DL" ]]; then
   echo "privacy-scan: denylist not found at $DL (create it; see HARNESS.md)" >&2; exit 1
 fi
-TERMS=()
-while IFS= read -r t; do [[ -n "$t" && "$t" != \#* ]] && TERMS+=("$t"); done < "$DL"
+TERMS=(); NAMES=()
+while IFS= read -r t; do
+  [[ -n "$t" && "$t" != \#* ]] && { TERMS+=("$t"); NAMES+=("denylist entry #${#TERMS[@]}"); }
+done < "$DL"
+# The local OS username (it appears in home paths) is always blocked too.
+LOCAL_USER="$(id -un 2>/dev/null || true)"
+[[ ${#LOCAL_USER} -gt 3 ]] && { TERMS+=("$LOCAL_USER"); NAMES+=("the local OS username"); }
 HITS=0
 
 # scan_stream <label>: reads text on stdin, reports entry numbers only.
@@ -28,7 +33,7 @@ scan_stream() {
   text="$(cat)"
   for i in "${!TERMS[@]}"; do
     if grep -qiF -- "${TERMS[$i]}" <<<"$text"; then
-      echo "  BLOCKED: denylist entry #$((i+1)) found in $label" >&2; HITS=$((HITS+1))
+      echo "  BLOCKED: ${NAMES[$i]} found in $label" >&2; HITS=$((HITS+1))
     fi
   done
 }
@@ -39,11 +44,11 @@ scan_file() {
     if grep -qiF -- "${TERMS[$i]}" "$f" 2>/dev/null; then
       HITS=$((HITS+1))
       for ln in $(grep -niF -- "${TERMS[$i]}" "$f" 2>/dev/null | cut -d: -f1 | head -n 5); do
-        echo "  BLOCKED: denylist entry #$((i+1)) at $label:$ln" >&2
+        echo "  BLOCKED: ${NAMES[$i]} at $label:$ln" >&2
       done
     fi
     if grep -qiF -- "${TERMS[$i]}" <<<"$label"; then
-      echo "  BLOCKED: denylist entry #$((i+1)) in file name $label" >&2; HITS=$((HITS+1))
+      echo "  BLOCKED: ${NAMES[$i]} in file name $label" >&2; HITS=$((HITS+1))
     fi
   done
 }
@@ -80,4 +85,4 @@ if [[ $HITS -gt 0 ]]; then
   echo "privacy-scan: $HITS problem(s). Remove or rename the content, then retry. Never print the denylist." >&2
   exit 1
 fi
-echo "privacy-scan ${1}: clean (${#TERMS[@]} denylist entries checked)"
+echo "privacy-scan ${1}: clean (${#TERMS[@]} terms checked: denylist + local username)"
