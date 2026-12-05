@@ -790,8 +790,21 @@
       "covers.test.ts > R138: cover GET \u2192 404 for draft events and events without a cover",
       "covers.test.ts > R139: cover_url is null before any upload"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "covers.test.ts > R136/R138/R139: PNG upload \u2192 200 {cover_url}; GET serves the same bytes as image/png",
+        "covers.test.ts > R136/R21: no token \u2192 401; outsider \u2192 404",
+        "covers.test.ts > R136: non-image bytes named .png with image/png \u2192 400 unsupported_media_type",
+        "covers.test.ts > R136: type is detected from contents \u2014 PNG bytes named .txt with text/plain are accepted",
+        "covers.test.ts > R137: a file over 5,242,880 bytes \u2192 413 payload_too_large",
+        "covers.test.ts > R138: a new upload replaces the old one (JPEG served as image/jpeg)",
+        "covers.test.ts > R138: cover GET \u2192 404 for draft events and events without a cover",
+        "covers.test.ts > R139: cover_url is null before any upload"
+      ],
+      "check": "check.sh --full green (258 contract tests)",
+      "commit": "411189b"
+    }
   },
   {
     "id": "F15",
