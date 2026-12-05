@@ -297,8 +297,27 @@
       "ticket-types.test.ts > R68/R82: concurrent quantity PATCHes and orders never oversell",
       "ticket-types.test.ts > R68: lowering quantity below sold + held \u2192 409 quantity_below_sold; down to exactly sold + held \u2192 200"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "orders.test.ts > R80 R67: a pending order holds inventory (remaining drops)",
+        "ticket-types.test.ts > R63/R65/R67: create \u2192 201 {ticket_type} with spec fields, max_per_order default 10, remaining = quantity",
+        "ticket-types.test.ts > R63/R66: sales_start and sales_end are UTC timestamps with Z in responses",
+        "ticket-types.test.ts > R63: missing fields, wrong types, unknown fields, bad timestamps \u2192 400 validation_error",
+        "ticket-types.test.ts > R64: PATCH changes only the fields sent",
+        "ticket-types.test.ts > R64: PATCH validation \u2192 400; outsider \u2192 404; unknown ticket type \u2192 404",
+        "ticket-types.test.ts > R65: range limits for price_cents, quantity, max_per_order",
+        "ticket-types.test.ts > R66: sales always close when the event starts, even without sales_end",
+        "ticket-types.test.ts > R66: sales_end in the past \u2192 order 409 sales_closed",
+        "ticket-types.test.ts > R66: sales_start in the future \u2192 order 409 sales_closed",
+        "ticket-types.test.ts > R66: without sales_end, sales are open before the event starts",
+        "ticket-types.test.ts > R67: remaining = quantity \u2212 sold \u2212 held by pending orders (public and org views)",
+        "ticket-types.test.ts > R68/R82: concurrent quantity PATCHes and orders never oversell",
+        "ticket-types.test.ts > R68: lowering quantity below sold + held \u2192 409 quantity_below_sold; down to exactly sold + held \u2192 200"
+      ],
+      "check": "check.sh --full green",
+      "commit": "19a8f50,54ace64"
+    }
   },
   {
     "id": "F6",
