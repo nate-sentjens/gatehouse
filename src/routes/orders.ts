@@ -72,7 +72,11 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     const header = req.headers["idempotency-key"];
     const parsed = createOrderBody.safeParse(req.body);
     if (isIdempotencyKey(header) && parsed.success && isUuid(eventId)) {
-      const fp = orderFingerprint(eventId, mergeLines(parsed.data.items), parsed.data.promo_code);
+      const fp = orderFingerprint(
+        eventId,
+        mergeLines(parsed.data.items),
+        parsed.data.promo_code ?? undefined,
+      );
       const replay = await completedResponse(pool, me.userId, "order_create", header, fp);
       if (replay) return reply.status(replay.status).send(replay.body);
     }
@@ -119,23 +123,17 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     }
     // R196 (D33): invalid_promo_code is a 400, so it comes before the key's
     // 409s; it is checked again under the code's lock inside the transaction.
-    if (body.promo_code !== undefined) {
-      await findUsablePromo(pool, event.id, body.promo_code, ids);
+    const promoCode = body.promo_code ?? undefined;
+    if (promoCode !== undefined) {
+      await findUsablePromo(pool, event.id, promoCode, ids);
     }
     // R201: the code is part of the body for idempotency (case-insensitive).
-    const fingerprint = orderFingerprint(event.id, lines, body.promo_code);
+    const fingerprint = orderFingerprint(event.id, lines, promoCode);
 
     const result = await withTx(pool, async (tx): Promise<StoredResponse> => {
       const prior = await claimKey(tx, me.userId, "order_create", key, fingerprint);
       if (prior) return prior;
-      const created = await createOrder(
-        tx,
-        me,
-        eventId,
-        lines,
-        config.orderHoldSeconds,
-        body.promo_code,
-      );
+      const created = await createOrder(tx, me, eventId, lines, config.orderHoldSeconds, promoCode);
       const response: StoredResponse = { status: 201, body: created };
       await saveResponse(tx, me.userId, "order_create", key, response);
       return response;
@@ -151,7 +149,8 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       throw errors.forbidden("Only the buyer can pay for this order");
     }
     const body = parseBody(payBody, req.body);
-    if (body.card_number !== CARD_OK && body.card_number !== CARD_DECLINED) {
+    const card = body.card_number;
+    if (typeof card !== "string" || (card !== CARD_OK && card !== CARD_DECLINED)) {
       throw errors.badRequest("invalid_card", "Card number is not valid");
     }
     return withTx(pool, async (tx) => {
@@ -169,11 +168,11 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         throw errors.conflict("invalid_order_state", "This order is not pending");
       }
       // R89 (D2): 402 only after every 400 and 409 check; the order stays pending.
-      if (body.card_number === CARD_DECLINED) throw errors.paymentDeclined();
+      if (card === CARD_DECLINED) throw errors.paymentDeclined();
       const { rows } = await tx.query<OrderRow>(
         `UPDATE orders o SET status = 'paid', card_last4 = $2, paid_at = now()
           WHERE o.id = $1 RETURNING ${ORDER_COLUMNS}`,
-        [locked.id, body.card_number.slice(-4)],
+        [locked.id, card.slice(-4)],
       );
       const paid = rows[0]!;
       await settleHeldAsSold(tx, paid.id);
@@ -392,7 +391,9 @@ async function createOrder(
   const { rows: orders } = await tx.query<OrderRow>(
     `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at,
                               promo_code)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp() + make_interval(secs => $6), $7, $8)
+     VALUES ($1, $2, $3, $4, $5,
+             CASE WHEN $4 = 'paid' THEN NULL ELSE clock_timestamp() + make_interval(secs => $6) END,
+             $7, $8)
      RETURNING ${ORDER_COLUMNS}`,
     [
       me.userId,

@@ -1898,10 +1898,12 @@ paths:
                       - seats
                     additionalProperties: false
                 promo_code:
-                  type: string
+                  type:
+                  - string
+                  - 'null'
                   minLength: 1
                   maxLength: 64
-                  description: 'Delta-2: one promo code per order, matched ignoring case. Part of the idempotency fingerprint.
+                  description: 'Delta-2: one promo code per order, matched ignoring case; null is the same as absent. Part of the idempotency fingerprint.
                     Unknown, inactive, out-of-window or not applicable to any line: 400 `invalid_promo_code` (one message).'
               required:
               - items
@@ -2000,8 +2002,7 @@ paths:
               type: object
               properties:
                 card_number:
-                  type: string
-                  description: Never stored or logged; only the last 4 digits are kept.
+                  description: 'Never stored or logged; only the last 4 digits are kept. Any value other than the two test card strings (including a non-string) is 400 `invalid_card`; a missing `card_number` is 400 `validation_error`.'
               required:
               - card_number
               additionalProperties: false
@@ -4237,7 +4238,7 @@ components:
           type:
           - string
           - 'null'
-          description: 'Delta-2: the redeemed code in upper case, or null. Not yet returned by this build (F21).'
+          description: 'Delta-2: the redeemed code in upper case, or null.'
         subtotal_cents:
           type: integer
           minimum: 0

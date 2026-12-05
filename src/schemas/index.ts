@@ -141,11 +141,16 @@ export const createOrderBody = z.strictObject({
     .min(1)
     .max(100),
   // delta-2 (R196): one code per order; unknown codes are 400 invalid_promo_code.
-  promo_code: z.string().min(1).max(64).optional(),
+  // null is the same as absent (final audit): same fingerprint, no code.
+  promo_code: z.string().min(1).max(64).nullable().optional(),
 });
 // R90: any string other than the two test cards is 400 invalid_card (not
 // validation_error), so no length cap here; the 1 MB body limit bounds it.
-export const payBody = z.strictObject({ card_number: z.string() });
+// A card_number that isn't a string is also invalid_card ("Any other value");
+// a missing card_number or body stays validation_error.
+export const payBody = z.strictObject({
+  card_number: z.unknown().refine((v) => v !== undefined, { message: "required" }),
+});
 
 // ---- refunds (R104)
 export const refundBody = z.strictObject({

@@ -112,7 +112,8 @@ async function promoteOne(tx: Tx, t: TypeState): Promise<boolean> {
   const free = total === 0;
   const { rows } = await tx.query<OrderRow>(
     `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp() + make_interval(secs => $6),
+     VALUES ($1, $2, $3, $4, $5,
+             CASE WHEN $4 = 'paid' THEN NULL ELSE clock_timestamp() + make_interval(secs => $6) END,
              CASE WHEN $4 = 'paid' THEN now() END)
      RETURNING ${ORDER_COLUMNS}`,
     [who.user_id, t.event_id, t.org_id, free ? "paid" : "pending", total, holdSeconds],
