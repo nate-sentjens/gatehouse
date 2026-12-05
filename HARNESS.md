@@ -111,7 +111,7 @@ flowchart LR
 
 ## Independent review loop
 
-Features were checked by three reviewers. Inside the main session, the `spec-reviewer` subagent checked a slice against SPEC.md (every second slice, and always on the riskiest ones), and the `security-reviewer` subagent ran on the last few commits every two or three slices. A separate supervisor session reviewed each feature commit from the repo alone, usually while the next slice was running; its fixes went into the next slice or a follow-up commit. Its log is in `docs/REVIEW-LOG.md`. Two catches:
+Features were checked by three reviewers. Inside the main session, the `spec-reviewer` subagent checked a slice against SPEC.md (every second slice; F23 transfers got the security-reviewer instead), and the `security-reviewer` subagent ran on the last few commits every two or three slices. A separate supervisor session reviewed each feature commit from the repo alone, usually while the next slice was running; its fixes went into the next slice or a follow-up commit. Its log is in `docs/REVIEW-LOG.md`. Two catches:
 
 - **Cancel vs pay** (security-reviewer): a pay racing an event cancel could commit after the cascade had refunded the event, leaving a paid order with void tickets and no refund. Fix: pay and refund lock the event (shared) before the order, and the cascade's second pass also refunds orders that became paid during it (D38).
 - **Promo redemptions** (supervisor): the first design used a partial unique index for "one live redemption per user", but an index can't read the order's status or `now()`. The redesign keeps a redemption row only while its order is live, with a plain unique key and release-by-delete (D33).

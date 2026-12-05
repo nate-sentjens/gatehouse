@@ -48,21 +48,23 @@ each test is named with its requirement id.
 with 100 published events, 5,000 paid orders, 10,000 tickets and 5,000 ledger
 entries) and runs `load/smoke.js` in k6 (Docker) with 50 concurrent clients:
 10 s ramp, 40 s at 50 VUs. Each iteration hits the public event list and
-detail, an order detail, the org order list, the ledger (lists at the default
-limit), and an order creation on one ticket type. Thresholds: p95 < 500 ms
-per endpoint, no 5xx, < 1 % failed. The attendee list is added with F10.
+detail, an order detail, the org order list, the ledger, an event's attendee
+list (lists at the default limit), and an order creation on one ticket type.
+Thresholds: p95 < 500 ms per endpoint, no 5xx, < 1 % failed.
 
-Baseline, 2026-12-05 (laptop, Docker Desktop, `ORDER_HOLD_SECONDS=6`): every
-threshold passes; 118,818 requests, 0 failed, 0 5xx.
+Final run, 2026-12-05 (`c6e1b85`, fresh database at HEAD, laptop, Docker
+Desktop): every threshold passes on all 7 routes; 119,440 requests, 0 failed,
+0 5xx.
 
-| Endpoint                       | p95      | p99      |
-| ------------------------------ | -------- | -------- |
-| `GET /api/events`              | 6.1 ms   | 7.3 ms   |
-| `GET /api/events/{id}`         | 11.1 ms  | 13.2 ms  |
-| `GET /api/orders/{id}`         | 20.3 ms  | 24.3 ms  |
-| `GET /api/orgs/{id}/orders`    | 20.6 ms  | 24.5 ms  |
-| `GET /api/orgs/{id}/ledger`    | 20.6 ms  | 24.6 ms  |
-| `POST /api/events/{id}/orders` | 108.5 ms | 128.7 ms |
+| Endpoint                                   | p95      | p99      |
+| ------------------------------------------ | -------- | -------- |
+| `POST /api/events/{id}/orders`             | 119.4 ms | 143.4 ms |
+| `GET /api/orgs/{id}/ledger`                | 25.1 ms  | 27.4 ms  |
+| `GET /api/orders/{id}`                     | 21.9 ms  | 24.0 ms  |
+| `GET /api/orgs/{id}/events/{id}/attendees` | 17.9 ms  | 19.7 ms  |
+| `GET /api/orgs/{id}/orders`                | 18.1 ms  | 19.9 ms  |
+| `GET /api/events/{id}`                     | 10.2 ms  | 11.8 ms  |
+| `GET /api/events`                          | 5.5 ms   | 6.3 ms   |
 
 Order creation is the slowest path because all 50 clients buy the same
 ticket type and queue on its row lock (by design, R82). Its expired-hold
