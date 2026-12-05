@@ -20,39 +20,40 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 
 ## Deterministic gates vs guidance
 
-| Enforced every time (hooks, rules, scripts) | Guidance (CLAUDE.md, skills, agents) |
-|---|---|
-| **Stop hook** runs `check.sh --full` on any changed tree; failure = exit 2, Claude keeps working | Definition of done, security and concurrency baselines (CLAUDE.md) |
-| **PreToolUse hook** blocks edits to `tests/contract/**` while locked, and always to `.claude/settings*.json`, `.claude/hooks/**`, `.harness/contract-lock` | Skills describe procedures and stop points; Nate triggers each (`disable-model-invocation: true`) |
-| **check.sh lock backstop**: fails if `tests/contract` hash ≠ `.harness/contract-lock`. **check.sh traceability**: fails if the README table differs from what `scripts/traceability.sh` generates from `features.json` | Reviewers are read-only subagents (`tools: Read, Grep, Glob`); their findings are advice |
-| **Deny rules**: reading/editing `.env*`, `secrets/**`; running the lock scripts. **Ask**: `git push` | Docs updated with each feature |
+| Enforced every time (hooks, rules, scripts)                                                                                                                                                                            | Guidance (CLAUDE.md, skills, agents)                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Stop hook** runs `check.sh --full` on any changed tree; failure = exit 2, Claude keeps working                                                                                                                       | Definition of done, security and concurrency baselines (CLAUDE.md)                                |
+| **PreToolUse hook** blocks edits to `tests/contract/**` while locked, and always to `.claude/settings*.json`, `.claude/hooks/**`, `.harness/contract-lock`                                                             | Skills describe procedures and stop points; Nate triggers each (`disable-model-invocation: true`) |
+| **check.sh lock backstop**: fails if `tests/contract` hash ≠ `.harness/contract-lock`. **check.sh traceability**: fails if the README table differs from what `scripts/traceability.sh` generates from `features.json` | Reviewers are read-only subagents (`tools: Read, Grep, Glob`); their findings are advice          |
+| **Deny rules**: reading/editing `.env*`, `secrets/**`; running the lock scripts. **Ask**: `git push`                                                                                                                   | Docs updated with each feature                                                                    |
 
 ## Files
 
-| File | Why it exists |
-|---|---|
-| `CLAUDE.md` | Session start, commands, definition of done, rules, security/concurrency baselines, docs duties. ≤80 lines. |
-| `.claude/settings.json` | Wires the three hooks; deny/ask/allow permission rules. |
-| `.claude/hooks/stop-check.sh` | Stop hook = definition of done. Skips when no commands configured or tree unchanged since last green; caches a failure so an unchanged tree isn't re-checked. Logs to `.harness/hook.log`. |
-| `.claude/hooks/protect-paths.sh` | PreToolUse guard for tests and harness files (see Limitations for the Bash part). |
-| `.claude/hooks/format.sh` | PostToolUse: runs `FORMAT_CMD` on the edited file; never blocks. |
-| `.claude/skills/{spec,skeleton,contract-tests,slice,spec-delta,ship}` | The day's procedures, each with objective, inputs, outputs, boundaries, stop point. |
-| `.claude/agents/spec-reviewer.md` | Diff vs SPEC.md, correctness gaps only, ≤10 items or "no gaps". |
-| `.claude/agents/security-reviewer.md` | Authn/authz/IDOR, validation, injection, secrets, leakage, limits, config; severities. |
-| `.harness/commands.env` | The only stack-specific file. Empty key = step skipped with a notice. |
-| `.harness/contract-lock` | Present = contract tests locked; holds their hash. |
-| `scripts/check.sh` | `--fast` typecheck/lint/unit; `--full` adds the contract tests in scope if `APP_URL` answers; `--all` adds the whole contract suite. Exit 3 = passed but contract skipped (never cached as green). |
-| `scripts/traceability.sh` | Generates the README spec traceability table from `features.json` (between markers); `--check` is part of every `check.sh` run. Added on the day (11:58) after the hand-kept table fell behind `/contract-tests`. |
-| `scripts/contract-lock.sh`, `contract-unlock.sh` | Human gate, run by Nate with `!` so it is visible in the chat log. |
-| `scripts/clean-clone-check.sh` | Clone HEAD to a temp dir, `docker compose up --build --wait`, contract tests, `down -v`. |
-| `scripts/load.sh`, `load/smoke.js` | k6 (Docker) smoke: <1% failures, no 5xx, p95 < 500 ms. |
-| `scripts/security.sh`, `.gitleaks.toml` | gitleaks (Docker) incl. `chat-logs/`, `AUDIT_CMD`, semgrep if the image is present. The config allowlists only dated API beta-flag names (e.g. `oauth-2025-04-20`), which Claude Code writes into every transcript and gitleaks' generic rule flags. |
-| `scripts/export-logs.sh` | Copies raw transcripts (main, subagents, worktrees) into `chat-logs/` with an index. |
-| `tests/contract/` | vitest scaffolding: `lib/client.ts` (fetch + `expectError`), `lib/race.ts` (`race(n, fn)`). Tests written on the day. |
-| `harness-tests/run.sh` | Self-tests: static checks and hook unit tests (evidence the harness works). |
-| `docs/RUNBOOK.md` | Day-of checklist: who does what, when. |
+| File                                                                  | Why it exists                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                                                           | Session start, commands, definition of done, rules, security/concurrency baselines, docs duties. ≤80 lines.                                                                                                                                                                                                                                             |
+| `.claude/settings.json`                                               | Wires the three hooks; deny/ask/allow permission rules.                                                                                                                                                                                                                                                                                                 |
+| `.claude/hooks/stop-check.sh`                                         | Stop hook = definition of done. Skips when no commands configured or tree unchanged since last green; caches a failure so an unchanged tree isn't re-checked. Logs to `.harness/hook.log`.                                                                                                                                                              |
+| `.claude/hooks/protect-paths.sh`                                      | PreToolUse guard for tests and harness files (see Limitations for the Bash part).                                                                                                                                                                                                                                                                       |
+| `.claude/hooks/format.sh`                                             | PostToolUse: runs `FORMAT_CMD` on the edited file; never blocks.                                                                                                                                                                                                                                                                                        |
+| `.claude/skills/{spec,skeleton,contract-tests,slice,spec-delta,ship}` | The day's procedures, each with objective, inputs, outputs, boundaries, stop point.                                                                                                                                                                                                                                                                     |
+| `.claude/agents/spec-reviewer.md`                                     | Diff vs SPEC.md, correctness gaps only, ≤10 items or "no gaps".                                                                                                                                                                                                                                                                                         |
+| `.claude/agents/security-reviewer.md`                                 | Authn/authz/IDOR, validation, injection, secrets, leakage, limits, config; severities.                                                                                                                                                                                                                                                                  |
+| `.harness/commands.env`                                               | The only stack-specific file. Empty key = step skipped with a notice.                                                                                                                                                                                                                                                                                   |
+| `.harness/contract-lock`                                              | Present = contract tests locked; holds their hash.                                                                                                                                                                                                                                                                                                      |
+| `scripts/check.sh`                                                    | `--fast` typecheck/lint/unit; `--full` adds the contract tests in scope if `APP_URL` answers; `--all` adds the whole contract suite. `--full`/`--all` first run `STACK_UP_CMD` (rebuild the app image; added 12:10 after F2 found the container serving stale code), except in worktrees. Exit 3 = passed but contract skipped (never cached as green). |
+| `scripts/traceability.sh`                                             | Generates the README spec traceability table from `features.json` (between markers); `--check` is part of every `check.sh` run. Added on the day (11:58) after the hand-kept table fell behind `/contract-tests`.                                                                                                                                       |
+| `scripts/contract-lock.sh`, `contract-unlock.sh`                      | Human gate, run by Nate with `!` so it is visible in the chat log.                                                                                                                                                                                                                                                                                      |
+| `scripts/clean-clone-check.sh`                                        | Clone HEAD to a temp dir, `docker compose up --build --wait`, contract tests, `down -v`.                                                                                                                                                                                                                                                                |
+| `scripts/load.sh`, `load/smoke.js`                                    | k6 (Docker) smoke: <1% failures, no 5xx, p95 < 500 ms.                                                                                                                                                                                                                                                                                                  |
+| `scripts/security.sh`, `.gitleaks.toml`                               | gitleaks (Docker) incl. `chat-logs/`, `AUDIT_CMD`, semgrep if the image is present. The config allowlists only dated API beta-flag names (e.g. `oauth-2025-04-20`), which Claude Code writes into every transcript and gitleaks' generic rule flags.                                                                                                    |
+| `scripts/export-logs.sh`                                              | Copies raw transcripts (main, subagents, worktrees) into `chat-logs/` with an index.                                                                                                                                                                                                                                                                    |
+| `tests/contract/`                                                     | vitest scaffolding: `lib/client.ts` (fetch + `expectError`), `lib/race.ts` (`race(n, fn)`). Tests written on the day.                                                                                                                                                                                                                                   |
+| `harness-tests/run.sh`                                                | Self-tests: static checks and hook unit tests (evidence the harness works).                                                                                                                                                                                                                                                                             |
+| `docs/RUNBOOK.md`                                                     | Day-of checklist: who does what, when.                                                                                                                                                                                                                                                                                                                  |
 
 ## Known limitations
+
 - **The Bash guard is a heuristic.** It string-matches commands that mention
   the lock, hooks, settings, or write into `tests/contract` (`>`, `tee`,
   `sed -i`, `rm`, `mv`, `cp`, `git checkout/restore`, …). A determined
@@ -81,15 +82,17 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
   is this repo's checklist. Headless `-p` sessions don't register the built-in.
 
 ## Privacy gate (added at T=0, before the first app commit)
+
 This repo becomes public, so nothing from the author's machine that isn't about
 this project may land in it: personal identifiers, other businesses' or
 projects' names, or private emails.
+
 - **Private denylist** at `~/.config/harness/denylist.txt` (overridable with
   `HARNESS_DENYLIST`). It lives outside the repo on purpose: a denylist in a
   public repo would publish exactly the names it protects.
 - **`scripts/privacy-scan.sh`** checks staged changes, a commit range, the
   working tree (incl. `chat-logs/`), or all history. It reports
-  `file:line` and the entry *number*, never the term or the matching line, so
+  `file:line` and the entry _number_, never the term or the matching line, so
   scan output can't leak into a chat transcript. It also requires commit
   author and committer emails to be GitHub `@users.noreply.github.com`.
 - **Git hooks** in `.githooks/` (`git config core.hooksPath .githooks`):
@@ -106,7 +109,7 @@ projects' names, or private emails.
   user-level CLAUDE.md and rules. The author's unrelated CLAUDE.md, rules,
   skills, MCP servers, plugins and hooks never enter the session, so they can't
   reach `chat-logs/`. Project settings, hooks, skills and agents load normally.
-  Verified on 2.1.337: `CLAUDE_CONFIG_DIR` *alone* still loaded the user
+  Verified on 2.1.337: `CLAUDE_CONFIG_DIR` _alone_ still loaded the user
   CLAUDE.md, 90 skills and 15 MCP servers. With the launcher: project
   CLAUDE.md only, 0 MCP servers, built-in plugins only, and the transcript
   passes the privacy scan.
@@ -117,13 +120,16 @@ projects' names, or private emails.
   `[redacted-account-email]`. That is the only change made to the raw logs.
 
 ## Nested-config workaround
+
 The harness was authored inside a builder workspace by a Claude Code session.
 To stop that session from loading the template's hooks and skills, the
 template stores `.claude/` as `dot-claude/`, and the bootstrap script renames it.
 
 ## Verified against Claude Code 2.1.312 → 2.1.337 (2026-12-05)
+
 Docs checked at code.claude.com/docs on 2.1.312; the CLI auto-updated to 2.1.337
 during the build, and all live tests ran on 2.1.337.
+
 - Hook stdin: `tool_name`, `tool_input.file_path` (absolute), `tool_input.command`,
   `notebook_path`; Stop has `stop_hook_active`. `$CLAUDE_PROJECT_DIR` is set.
 - Exit 2: PreToolUse blocks the tool (stderr goes to Claude); Stop blocks stopping
@@ -133,7 +139,7 @@ during the build, and all live tests ran on 2.1.337.
   Deny beats ask beats allow.
 - `MultiEdit` is legacy; it stays in the matcher for safety.
 - Skill frontmatter `disable-model-invocation: true`; agent `tools:
-  Read, Grep, Glob` (comma string). Headless `init` lists all six skills and both agents.
+Read, Grep, Glob` (comma string). Headless `init` lists all six skills and both agents.
 - `-p` supports `--max-turns`, `--max-budget-usd`, `--output-format json|stream-json`,
   `--setting-sources`. `-p` treats the folder as trusted for hooks.
 - Worktrees: `claude -w <name>` → `.claude/worktrees/<name>` (gitignored here).
@@ -144,6 +150,7 @@ during the build, and all live tests ran on 2.1.337.
   live and exported by `export-logs.sh`. Retention `cleanupPeriodDays`, default 30.
 
 ## Test results (before the event)
+
 - `harness-tests/run.sh all`: static checks (JSON, frontmatter, size budgets,
   shellcheck, executable bits, no app code, gitleaks) and 11 hook cases (+6
   extra): **66 passed, 0 failed** in a fresh bootstrap (layer 5: doctor → bootstrap → self-tests).

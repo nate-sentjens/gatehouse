@@ -60,7 +60,7 @@ mkrepo() {
   local d; d="$(mktemp -d)"
   rsync -a --exclude .git --exclude node_modules --exclude chat-logs --exclude '.harness/hook.log' --exclude '.harness/.last-*' "$ROOT/" "$d/"
   # Hook tests start from an unconfigured harness, whatever the live commands.env says.
-  sed -i.bak -E 's/^(UNIT_CMD|TYPECHECK_CMD|LINT_CMD|FORMAT_CMD|AUDIT_CMD)=.*/\1=""/' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
+  sed -i.bak -E 's/^(UNIT_CMD|TYPECHECK_CMD|LINT_CMD|FORMAT_CMD|AUDIT_CMD|STACK_UP_CMD)=.*/\1=""/' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
   ( cd "$d" && git init -q && git add -A && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init && scripts/contract-lock.sh >/dev/null )
   echo "$d"
 }
@@ -103,6 +103,7 @@ hook_tests() {
   setenv "$d" APP_URL "http://127.0.0.1:9"
   hook "$d" $S stop;               check "10a contract skipped (stack down) -> exit 0, not cached green" "[[ $RC -eq 0 && ! -f '$d/.harness/.last-green' ]]"
   setenv "$d" CONTRACT_CMD "true"
+  rm -f "$d/features.json"  # unscoped run: this case is about caching, not scope
   (cd "$d" && python3 -m http.server 18989 >/dev/null 2>&1 & echo $! > "$d/.srv")
   setenv "$d" APP_URL "http://127.0.0.1:18989"; sleep 1
   hook "$d" $S stop;               check "10b green run writes .last-green" "[[ $RC -eq 0 && -f '$d/.harness/.last-green' ]]"
@@ -138,6 +139,14 @@ hook_tests() {
   cfull;  check "12c FA passing + FB active -> cross-feature and regex-special names run; failing one fails" \
     "[[ $RC -eq 1 && \$(grep -c . <<<\"\$ran\") -eq 4 && \"\$ran\" == *cross-feature* && \"\$ran\" == *FAILME* && \"\$ran\" != *'no R-id'* ]]"
   cfull --all; check "12d --all -> whole suite, unscoped" "[[ $RC -eq 1 && \$(grep -c . <<<\"\$ran\") -eq 5 ]]"
+  setenv "$d" STACK_UP_CMD "echo up >> up.txt"
+  cfull;        check "12f --full runs STACK_UP_CMD before contract tests" "[[ \$(grep -c up '$d/up.txt' 2>/dev/null) -eq 1 ]]"
+  # shellcheck disable=SC2034  # ERR is read inside check's eval
+  cfast() { ERR="$(cd "$d" && scripts/check.sh --fast 2>&1)"; RC=$?; }
+  cfast;        check "12g --fast does not touch the stack" "[[ \$(grep -c up '$d/up.txt') -eq 1 ]]"
+  setenv "$d" STACK_UP_CMD "echo stack-broke; false"
+  cfull;        check "12h failing STACK_UP_CMD -> check fails" "[[ $RC -eq 1 && \"\$ERR\" == *'FAIL stack'*stack-broke* ]]"
+  setenv "$d" STACK_UP_CMD ""
   sed -i.bak 's#^CONTRACT_LIST_CMD=.*#CONTRACT_LIST_CMD="false"#' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
   cfull;  check "12e test listing fails -> check fails, not silently skipped" "[[ $RC -eq 1 && \"\$ERR\" == *'could not list'* && -z \"\$ran\" ]]"
   kill "$(cat "$d/.srv")" 2>/dev/null
@@ -146,8 +155,6 @@ hook_tests() {
   # 13: README traceability table is generated from features.json and enforced by check.sh.
   d="$(mkrepo)"
   cp "$FIX/contract-features.json" "$d/features.json"
-  # shellcheck disable=SC2034  # ERR is read inside check's eval
-  cfast() { ERR="$(cd "$d" && scripts/check.sh --fast 2>&1)"; RC=$?; }
   cfast;  check "13a features.json changed, table not regenerated -> check.sh fails" "[[ $RC -eq 1 && \"\$ERR\" == *'out of date'* ]]"
   (cd "$d" && scripts/traceability.sh >/dev/null)
   cfast;  check "13b after scripts/traceability.sh -> check.sh passes" "[[ $RC -eq 0 ]]"

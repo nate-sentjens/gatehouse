@@ -5,6 +5,7 @@
 #           features that pass (features.json) or to the feature in progress
 #           (.harness/active-feature, written by /slice). The Stop hook runs this.
 #   --all   --fast + the whole contract suite (the real score; /ship uses it).
+#   --full and --all first run STACK_UP_CMD (rebuild + restart the stack).
 # Exit: 0 = all ran and passed (or no contract test in scope yet), 1 = failure,
 #       3 = passed but contract tests skipped (stack not reachable).
 set -uo pipefail
@@ -82,6 +83,16 @@ contract_scope() {
 }
 
 SKIPPED_CONTRACT=0
+# Rebuild/restart the stack first so contract tests hit the current code, not a
+# stale image (the app container doesn't reload). Skipped in `claude -w` worktrees:
+# their compose project would clash with the main checkout's ports.
+if [[ ( "$MODE" == "--full" || "$MODE" == "--all" ) && -n "${STACK_UP_CMD:-}" ]]; then
+  if [[ "$(git rev-parse --git-dir 2>/dev/null)" != "$(git rev-parse --git-common-dir 2>/dev/null)" ]]; then
+    echo "skip stack rebuild: in a worktree; contract tests hit the main checkout's stack (not this code)"
+  else
+    run_step stack "$STACK_UP_CMD"
+  fi
+fi
 if [[ "$MODE" == "--full" || "$MODE" == "--all" ]]; then
   if curl -fsS -m 3 -o /dev/null "${APP_URL}${HEALTH_PATH:-/health}" 2>/dev/null \
      || curl -sS -m 3 -o /dev/null "${APP_URL}" 2>/dev/null; then
