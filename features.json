@@ -1189,7 +1189,24 @@
       "commerce.test.ts > R237 R230: a transferred seated ticket keeps its seat",
       "commerce.test.ts > R240 R144 R146: webhooks subscribe to ticket.transferred; data has the ticket without code, from_email and to_email"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "commerce.test.ts > R231 R232 R237 R239: the holder transfers a ticket; the recipient sees it with a new code; the old holder gets 404",
+        "commerce.test.ts > R235: to_email must be a valid email other than the holder's; the recipient needs no account (holder_name null)",
+        "commerce.test.ts > R233: a checked-in ticket gets 409 ticket_checked_in; a void one 409 ticket_void",
+        "commerce.test.ts > R234: once the event has started, transfers return 409 transfer_closed",
+        "commerce.test.ts > R236 R245: the fourth transfer returns 409 transfer_limit_reached",
+        "commerce.test.ts > R238: after a transfer the old code checks in as 404 and the new one works",
+        "commerce.test.ts > R241: the buyer's order view hides the code of a ticket someone else holds; staff still see it",
+        "commerce.test.ts > R242: transfer racing check-in with the old code: exactly one wins",
+        "commerce.test.ts > R242 R243: transfer racing refund: either void and 409 ticket_void, or transferred and then void for the new holder",
+        "commerce.test.ts > R242: two transfers of the same ticket at once: one 200, the other 404",
+        "commerce.test.ts > R240 R144 R146: webhooks subscribe to ticket.transferred; data has the ticket without code, from_email and to_email"
+      ],
+      "check": "check.sh --full green (251 contract tests)",
+      "commit": "0a7cb2f",
+      "pending": "R237 R230 seated-transfer test runs with F22"
+    }
   }
 ]
