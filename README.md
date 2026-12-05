@@ -98,7 +98,11 @@ Diagrams in `docs/ARCHITECTURE.md`: [core tables](docs/ARCHITECTURE.md#core-tabl
 [order create and pay](docs/ARCHITECTURE.md#order-create-and-pay). See `docs/ARCHITECTURE.md` for components, the data model,
 request flow and concurrency, and `docs/API.md` for the endpoints as built.
 
-API reference: `docs/openapi.yaml` (OpenAPI 3.1, incl. webhook payloads).
+API reference:
+
+- [`docs/openapi.yaml`](docs/openapi.yaml): OpenAPI 3.1, incl. webhook payloads.
+- [`docs/api.html`](docs/api.html): the same document pre-rendered (Redoc); open it locally.
+- Online viewer: <https://petstore.swagger.io/?url=https://raw.githubusercontent.com/nate-sentjens/gatehouse/main/docs/openapi.yaml> (works once the repo is public).
 
 ```
 src/

@@ -5,6 +5,8 @@ steered by Nate. Everything listed here was written **before** the event and
 imported in the first commit (tag `harness-pre-event`). The app was written on
 the day. The harness's job is to make Claude **prove** its work against the spec:
 contract tests, spec review, security review, load smoke, clean-clone boot.
+The harness was prepared before the event in a separate session (the rules allow
+this); `chat-logs/` holds the event sessions only.
 
 ## Workflow
 

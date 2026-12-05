@@ -11,7 +11,7 @@ info:
 
     **Teams (delta-1).** Org owners and staff in no team see every event; staff in at least one team see only events they cover; hidden events are 404 on every route that takes an event or something inside it.
 
-    **Build status.** `x-implementation-status` on each operation is `implemented`, `stub` (registered, answers 501), `cut` (registered, answers 501, will not be built) or `not-registered` (documented from SPEC.md; the router answers 404). Every SPEC error code is implemented (`src/http/errors.ts`).
+    **Build status.** Every route in this document is implemented and registered, and every SPEC error code is returned by the build (`src/http/errors.ts`). `src/openapi.test.ts` fails the build if a registered route is missing here, or a route here isn't registered.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -139,7 +139,6 @@ paths:
                           type: string
                           enum:
                           - internal_error
-      x-implementation-status: implemented
   /api/auth/register:
     post:
       operationId: register
@@ -215,7 +214,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/auth/login:
     post:
       operationId: login
@@ -297,7 +295,6 @@ paths:
                           - rate_limited
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/auth/logout:
     post:
       operationId: logout
@@ -317,7 +314,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/me:
     get:
       operationId: getMe
@@ -346,7 +342,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs:
     post:
       operationId: createOrg
@@ -415,7 +410,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     get:
       operationId: listOrgs
       tags:
@@ -450,7 +444,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -483,7 +476,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/members:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -523,7 +515,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     post:
       operationId: addMember
       tags:
@@ -602,7 +593,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/members/{userId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -679,7 +669,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     delete:
       operationId: removeMember
       tags:
@@ -732,7 +721,6 @@ paths:
                           - last_owner
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/teams:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -821,7 +809,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     get:
       operationId: listTeams
       tags:
@@ -858,7 +845,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/teams/{teamId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -949,7 +935,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     delete:
       operationId: deleteTeam
       tags:
@@ -988,7 +973,6 @@ paths:
                           - team_not_empty
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/teams/{teamId}/members:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1029,7 +1013,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     post:
       operationId: addTeamMember
       tags:
@@ -1107,7 +1090,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/teams/{teamId}/members/{userId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1149,7 +1131,6 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1266,7 +1247,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     get:
       operationId: listOrgEvents
       tags:
@@ -1303,7 +1283,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1332,7 +1311,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     patch:
       operationId: updateEvent
       tags:
@@ -1457,7 +1435,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/publish:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1508,7 +1485,6 @@ paths:
                           - event_cancelled
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/cancel:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1560,7 +1536,6 @@ paths:
                           - event_cancelled
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/ticket-types:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1676,7 +1651,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -1775,7 +1749,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events:
     get:
       operationId: listPublicEvents
@@ -1815,7 +1788,6 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -1840,7 +1812,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}/orders:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -1979,7 +1950,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orders/{orderId}/pay:
     parameters:
     - $ref: '#/components/parameters/orderId'
@@ -2072,7 +2042,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orders/{orderId}/cancel:
     parameters:
     - $ref: '#/components/parameters/orderId'
@@ -2123,7 +2092,6 @@ paths:
                           - invalid_order_state
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orders/{orderId}:
     parameters:
     - $ref: '#/components/parameters/orderId'
@@ -2151,7 +2119,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/me/orders:
     get:
       operationId: listMyOrders
@@ -2196,7 +2163,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/me/tickets:
     get:
       operationId: listMyTickets
@@ -2232,7 +2198,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/orders:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2272,7 +2237,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/orders/{orderId}/refunds:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2371,7 +2335,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/ledger:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2420,7 +2383,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}/ticket-types/{ttId}/waitlist:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -2482,7 +2444,6 @@ paths:
                           - not_sold_out
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     delete:
       operationId: leaveWaitlist
       tags:
@@ -2517,7 +2478,6 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}/ticket-types/{ttId}/waitlist/me:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -2560,7 +2520,6 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/check-in:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2643,7 +2602,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/attendees:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2691,7 +2649,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/attendees/import:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2769,7 +2726,6 @@ paths:
                           - payload_too_large
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/attendees.csv:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2800,7 +2756,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/cover:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2900,7 +2855,6 @@ paths:
                           - payload_too_large
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}/cover:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -2944,7 +2898,6 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/webhooks:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -3011,7 +2964,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     get:
       operationId: listWebhooks
       tags:
@@ -3050,7 +3002,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/webhooks/{webhookId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -3077,7 +3028,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/webhooks/{webhookId}/deliveries:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -3120,7 +3070,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/promo-codes:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -3234,7 +3183,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
     get:
       operationId: listPromoCodes
       tags:
@@ -3271,7 +3219,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/promo-codes/{promoId}:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -3353,7 +3300,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/events/{eventId}/ticket-types/{ttId}/seats:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -3405,7 +3351,6 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/tickets/{ticketId}/transfer:
     parameters:
     - $ref: '#/components/parameters/ticketId'
@@ -3477,7 +3422,6 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
   /api/tickets/{ticketId}:
     parameters:
     - $ref: '#/components/parameters/ticketId'
@@ -3510,7 +3454,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: implemented
 webhooks:
   order.paid:
     post:
@@ -5063,22 +5006,6 @@ components:
                       type: string
                       enum:
                       - service_unavailable
-    NotImplemented:
-      description: 'This route is registered but not built in this build. Codes: `not_implemented`.'
-      content:
-        application/json:
-          schema:
-            allOf:
-            - $ref: '#/components/schemas/Error'
-            - type: object
-              properties:
-                error:
-                  type: object
-                  properties:
-                    code:
-                      type: string
-                      enum:
-                      - not_implemented
   parameters:
     Limit:
       name: limit
