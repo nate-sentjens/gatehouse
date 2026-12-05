@@ -446,8 +446,26 @@
       "payments.test.ts > R96: cancelling a pending order \u2192 200 cancelled and inventory released immediately",
       "refunds-ledger.test.ts > R112 R114 R111 R93: entries and summary after a payment and a refund"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "payments.test.ts > R88 R93: card 4242\u2026 pays the order, stores card_last4 and issues one ticket per unit",
+        "payments.test.ts > R89: card 4000\u20260002 \u2192 402 payment_declined and the order stays pending",
+        "payments.test.ts > R90: any other card value \u2192 400 invalid_card",
+        "payments.test.ts > R91 R96: concurrent pay and cancel \u2192 exactly one wins",
+        "payments.test.ts > R91: 10 concurrent pays charge once and issue tickets once",
+        "payments.test.ts > R91: paying a non-pending order \u2192 409 invalid_order_state",
+        "payments.test.ts > R92: the full card number never appears in responses",
+        "payments.test.ts > R93: a successful payment writes one payment ledger entry for the order total",
+        "payments.test.ts > R94: an expired hold lets other buyers purchase the released inventory",
+        "payments.test.ts > R94: an unpaid order past expires_at becomes expired and its inventory is released",
+        "payments.test.ts > R95: paying or cancelling after expires_at \u2192 409 invalid_order_state",
+        "payments.test.ts > R96: cancelling a non-pending order \u2192 409 invalid_order_state",
+        "payments.test.ts > R96: cancelling a pending order \u2192 200 cancelled and inventory released immediately"
+      ],
+      "check": "check.sh --full green",
+      "commit": "54ace64"
+    }
   },
   {
     "id": "F8",
