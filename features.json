@@ -931,8 +931,17 @@
       "teams.test.ts > R185 R186 R140: a lead's webhook receives only events they lead; after removal it receives nothing",
       "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "teams.test.ts > R183: a lead refunds orders of events they lead; 403 for an event they see but don't lead; 404 hidden",
+        "teams.test.ts > R184: a lead's ledger and summary cover only events they lead; the owner's cover the org",
+        "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger"
+      ],
+      "check": "check.sh --full green",
+      "commit": "b1f1377",
+      "pending": "R185/R186 (lead webhooks) tests also name R140; built and run with F11"
+    }
   },
   {
     "id": "F20",
