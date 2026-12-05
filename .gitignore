@@ -15,3 +15,6 @@ secrets/
 .DS_Store
 # Claude Code worktrees (claude -w)
 .claude/worktrees/
+
+# Background drafts (moved into docs/ when finished)
+.harness/drafts/
