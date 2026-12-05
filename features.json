@@ -927,6 +927,8 @@
     "tests": [
       "teams.test.ts > R183: a lead refunds orders of events they lead; 403 for an event they see but don't lead; 404 hidden",
       "teams.test.ts > R184: a lead's ledger and summary cover only events they lead; the owner's cover the org",
+      "teams.test.ts > R184 R215: a lead's fees_cents and tax_cents cover only events they lead",
+      "teams.test.ts > R184 R183 R173: an owner who also leads a team keeps the whole-org ledger and refunds any event",
       "teams.test.ts > R185 R140 R141 R142: a lead creates, lists and deletes only their own webhooks",
       "teams.test.ts > R185 R186 R140: a lead's webhook receives only events they lead; after removal it receives nothing",
       "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger"
@@ -936,7 +938,9 @@
       "tests": [
         "teams.test.ts > R183: a lead refunds orders of events they lead; 403 for an event they see but don't lead; 404 hidden",
         "teams.test.ts > R184: a lead's ledger and summary cover only events they lead; the owner's cover the org",
-        "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger"
+        "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger",
+        "teams.test.ts > R184 R183 R173: an owner who also leads a team keeps the whole-org ledger and refunds any event",
+        "teams.test.ts > R184 R215: a lead's fees_cents and tax_cents cover only events they lead"
       ],
       "check": "check.sh --full green",
       "commit": "b1f1377",

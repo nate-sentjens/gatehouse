@@ -600,6 +600,51 @@ describe("F19 team leads", () => {
     expect(owner.body.summary).toEqual({ gross_cents: 10000, refunded_cents: 1000, net_cents: 9000, fees_cents: 0, tax_cents: 0 });
   });
 
+  // delta-1: R173 R184 R183 (D27) owner rules win over lead rules (spec-reviewer gap, F19).
+  it("R184 R183 R173: an owner who also leads a team keeps the whole-org ledger and refunds any event", async () => {
+    const w = await world();
+    await addTeamMember(w.org.id, w.music.id, w.owner.token, w.owner.user.id, "lead");
+    const music = await teamEvent(w.org.id, w.owner.token, w.music.id, 1000);
+    const sports = await teamEvent(w.org.id, w.owner.token, w.sports.id, 3000);
+    const none = await teamEvent(w.org.id, w.owner.token, null, 5000);
+    const buyer = await newUser();
+    await buy(music.event.id, music.tt.id, 1, buyer.token);
+    const s = await buy(sports.event.id, sports.tt.id, 1, buyer.token);
+    const n = await buy(none.event.id, none.tt.id, 1, buyer.token);
+    const before = await get(`/api/orgs/${w.org.id}/ledger`, w.owner.token);
+    expectStatus(before, 200);
+    expect(before.body.items).toHaveLength(3);
+    expect(before.body.summary.gross_cents).toBe(9000);
+    expectStatus(await refund(w.org.id, s.order.id, [s.tickets[0].id], w.owner.token), 201);
+    expectStatus(await refund(w.org.id, n.order.id, [n.tickets[0].id], w.owner.token), 201);
+    const after = await get(`/api/orgs/${w.org.id}/ledger`, w.owner.token);
+    expect(after.body.summary).toMatchObject({ gross_cents: 9000, refunded_cents: 8000, net_cents: 1000 });
+  });
+
+  // delta-2: R184 R215 (D27, D34) fees and tax in a lead's summary use the same filter as the items (spec-reviewer gap, F19).
+  it("R184 R215: a lead's fees_cents and tax_cents cover only events they lead", async () => {
+    const w = await world();
+    const priced = async (teamId: string, price: number, fee: number) => {
+      const ev = await newEvent(w.org.id, w.owner.token, { team_id: teamId, tax_rate_bps: 1000 });
+      const tt = await newTicketType(w.org.id, ev.id, w.owner.token, { price_cents: price, fee_cents: fee });
+      await publish(w.org.id, ev.id, w.owner.token);
+      return { ev, tt };
+    };
+    // Music: 1000 + 200 fee + 120 tax = 1320 per ticket. Sports: 2000 + 500 + 250 = 2750.
+    const music = await priced(w.music.id, 1000, 200);
+    const sports = await priced(w.sports.id, 2000, 500);
+    const buyer = await newUser();
+    const m = await buy(music.ev.id, music.tt.id, 2, buyer.token);
+    await buy(sports.ev.id, sports.tt.id, 1, buyer.token);
+    // A refund returns price + tax (1120) and keeps the fee.
+    expectStatus(await refund(w.org.id, m.order.id, [m.tickets[0].id], w.owner.token), 201);
+    const lead = await get(`/api/orgs/${w.org.id}/ledger`, w.musicLead.token);
+    expectStatus(lead, 200);
+    expect(lead.body.summary).toEqual({ gross_cents: 2640, refunded_cents: 1120, net_cents: 1520, fees_cents: 400, tax_cents: 120 });
+    const owner = await get(`/api/orgs/${w.org.id}/ledger`, w.owner.token);
+    expect(owner.body.summary).toEqual({ gross_cents: 5390, refunded_cents: 1120, net_cents: 4270, fees_cents: 900, tax_cents: 370 });
+  });
+
   // delta-1: R184 (amendment) 403 only for staff who lead no team; a lead with no events gets an empty ledger.
   it("R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger", async () => {
     const w = await world();
