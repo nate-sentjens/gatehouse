@@ -76,5 +76,5 @@ Submission requires root `README.md`, `HARNESS.md`, `DECISIONS.md`.
 - `README.md`: run, how to run tests, architecture, known limitations,
   harness, spec traceability table (generated: `scripts/traceability.sh`).
 - `docs/API.md`: every endpoint as built.
-- `docs/ARCHITECTURE.md`: components, data model, request flow, concurrency.
+- `docs/ARCHITECTURE.md`: components, data model, request flow, concurrency; Mermaid diagrams where a picture beats prose (`check.sh` renders them).
 - `DECISIONS.md`: short ADR entries (context, decision, consequence).

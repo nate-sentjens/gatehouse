@@ -43,7 +43,9 @@ other test, and the evidence is recorded.
    changed files (`git diff --name-only`), and SPEC.md. Fix every
    correctness gap it reports; re-run step 3.
 5. Update docs: `docs/API.md` (endpoints as built), `docs/ARCHITECTURE.md` if
-   structure changed, `DECISIONS.md` for any choice made.
+   structure changed, `DECISIONS.md` for any choice made. If the feature
+   changes the data model, a lifecycle or a key flow, update the matching
+   Mermaid diagram (`erDiagram`, `stateDiagram-v2`, `sequenceDiagram`).
 6. Update `features.json` for this feature: `passes: true` only if its
    contract tests passed in step 3; `evidence`: `{ "tests": [names],
    "check": "check.sh --full green", "commit": "<sha>" }`. (Commit first,

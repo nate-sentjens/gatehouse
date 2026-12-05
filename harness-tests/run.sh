@@ -167,6 +167,20 @@ hook_tests() {
   sed -i.bak '/traceability:start/d' "$d/README.md" && rm -f "$d/README.md.bak"
   cfast;  check "13f markers missing -> fails" "[[ $RC -eq 1 && \"\$ERR\" == *markers* ]]"
   rm -rf "$d"
+
+  # 14: Mermaid diagrams must render (needs the mermaid-cli image; skipped without it).
+  if docker image inspect minlag/mermaid-cli:12.0.1 >/dev/null 2>&1; then
+    d="$(mkrepo)"
+    printf '# D\n\n```mermaid\nflowchart LR\n  A -->\n```\n' > "$d/docs/diag.md"
+    cfast;  check "14a broken Mermaid block -> check.sh fails naming the file" "[[ $RC -eq 1 && \"\$ERR\" == *'FAIL diagrams: docs/diag.md'* ]]"
+    printf '# D\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' > "$d/docs/diag.md"
+    # shellcheck disable=SC2034  # ERR is read inside check's eval
+    cdiag() { ERR="$(cd "$d" && scripts/diagrams.sh 2>&1)"; RC=$?; }
+    cdiag;  check "14b fixed block -> passes and renders" "[[ $RC -eq 0 && \"\$ERR\" == *'rendered'* ]]"
+    cdiag;  check "14c unchanged diagrams -> cached, no re-render" "[[ $RC -eq 0 && \"\$ERR\" == *'unchanged'* ]]"
+    cfast;  check "14d check.sh passes with valid diagrams" "[[ $RC -eq 0 ]]"
+    rm -rf "$d"
+  else echo "  skip 14 (mermaid-cli image not pulled)"; fi
 }
 
 case "$MODE" in

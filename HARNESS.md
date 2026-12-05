@@ -8,14 +8,25 @@ contract tests, spec review, security review, load smoke, clean-clone boot.
 
 ## Workflow
 
-```
-spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews literals)
-          ─▶ /skeleton ─▶ compose, schema, 501 stubs, commands.env, clean-clone ✓
-          ─▶ ! contract-unlock ─▶ /contract-tests ─▶ ! contract-lock   (human gate)
-          ─▶ /slice F2, F3 … Fn   (each: code ─▶ check.sh --full ─▶ spec-reviewer ─▶ docs ─▶ commit)
-             └─ security-reviewer every 2–3 slices; load.sh once core works
-          ─▶ twist: /spec-delta (record ─▶ impact ─▶ approve ─▶ tests first ─▶ implement)
-          ─▶ /ship (clean clone, load, security, docs, export chat logs) ─▶ Nate pushes
+Nate triggers each skill by hand; the two `!` steps are commands only he runs.
+
+```mermaid
+flowchart TD
+  spec["spec text"] --> S1["/spec<br/>SPEC.md + features.json"]
+  S1 --> R1{{"Nate reviews literals"}}
+  R1 --> S2["/skeleton<br/>compose, schema, 501 stubs, commands.env"]
+  S2 --> U1{{"! contract-unlock"}}
+  U1 --> S3["/contract-tests<br/>black-box tests per R-id"]
+  S3 --> L1{{"! contract-lock"}}
+  L1 --> S4["/slice F&lt;n&gt;<br/>one feature: code,<br/>check.sh&nbsp;--full,<br/>spec-reviewer, docs,<br/>evidence, push"]
+  S4 -->|next feature| S4
+  S4 -->|addendum arrives| D1["/spec-delta<br/>record, impact list"]
+  D1 --> A1{{"Nate approves + ! contract-unlock"}}
+  A1 --> D2["delta tests first"]
+  D2 --> L2{{"! contract-lock"}}
+  L2 --> S4
+  S4 -->|all features in| SH["/ship<br/>score, clean clone, load,<br/>security, docs, chat logs"]
+  SH --> P{{"Nate makes the repo public<br/>and submits"}}
 ```
 
 ## Deterministic gates vs guidance
@@ -26,6 +37,52 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 | **PreToolUse hook** blocks edits to `tests/contract/**` while locked, and always to `.claude/settings*.json`, `.claude/hooks/**`, `.harness/contract-lock`                                                             | Skills describe procedures and stop points; Nate triggers each (`disable-model-invocation: true`) |
 | **check.sh lock backstop**: fails if `tests/contract` hash ≠ `.harness/contract-lock`. **check.sh traceability**: fails if the README table differs from what `scripts/traceability.sh` generates from `features.json` | Reviewers are read-only subagents (`tools: Read, Grep, Glob`); their findings are advice          |
 | **Deny rules**: reading/editing `.env*`, `secrets/**`; running the lock scripts. **Ask**: `git push`                                                                                                                   | Docs updated with each feature                                                                    |
+
+### What happens when Claude ends a turn
+
+The Stop hook is the definition of done. Exit 2 sends Claude back to work with
+the failure output; Claude Code ends the turn anyway after 8 consecutive blocks.
+
+```mermaid
+flowchart TD
+  T["Claude ends a turn"] --> C{"commands.env<br/>configured?"}
+  C -->|no| OK0["allow (before /skeleton)"]
+  C -->|yes| H{"tree hash"}
+  H -->|"= last green"| OK1["allow (cached green)"]
+  H -->|"= last failure"| B0["block: same failure again"]
+  H -->|changed| CK["check.sh --full"]
+  CK --> F1["lock hash, traceability table,<br/>Mermaid diagrams"]
+  F1 --> F2["typecheck, lint, unit"]
+  F2 --> F3["STACK_UP_CMD:<br/>rebuild + restart the stack"]
+  F3 --> F4["contract tests in scope:<br/>passing features + active-feature"]
+  F4 -->|all pass| G["record green, allow"]
+  F4 -->|stack down| SK["allow, not recorded green"]
+  F1 & F2 & F3 & F4 -->|failure| B1["block (exit 2)<br/>with the last 60 lines"]
+```
+
+### Who can change what
+
+```mermaid
+flowchart LR
+  subgraph Claude["Claude (event session)"]
+    E["Edit / Write"]
+    B["Bash"]
+  end
+  subgraph Nate["Nate only"]
+    N1["! contract-lock / unlock"]
+    N2["git push approval"]
+    N3["repo visibility"]
+  end
+  E --> G1{"PreToolUse guard"}
+  B --> G1
+  G1 -->|allowed| APP["src/, migrations/, docs,<br/>features.json, commands.env"]
+  G1 -.->|blocked| X["tests/contract while locked,<br/>.claude/settings + hooks,<br/>privacy gate, lock file"]
+  APP --> GC{"git pre-commit:<br/>privacy scan"}
+  GC --> GP{"git pre-push:<br/>privacy scan + gitleaks"}
+  N2 --> GP
+  GP --> GH[("GitHub, private<br/>until submission")]
+  N1 -.-> X
+```
 
 ## Files
 

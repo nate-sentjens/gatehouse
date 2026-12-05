@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/check.sh --fast|--full|--all
-#   --fast  README traceability table in sync with features.json, typecheck, lint, unit
+#   --fast  README traceability table in sync with features.json, Mermaid diagrams
+#           render, typecheck, lint, unit
 #   --full  --fast + the contract tests IN SCOPE: tests whose R-ids all belong to
 #           features that pass (features.json) or to the feature in progress
 #           (.harness/active-feature, written by /slice). The Stop hook runs this.
@@ -45,6 +46,8 @@ run_step() {
 
 # README traceability table must match features.json (scripts/traceability.sh).
 [[ -x scripts/traceability.sh ]] && run_step traceability "scripts/traceability.sh --check"
+# Mermaid diagrams in *.md must render (cached; re-renders only changed diagrams).
+[[ -x scripts/diagrams.sh ]] && run_step diagrams "scripts/diagrams.sh"
 run_step typecheck "${TYPECHECK_CMD:-}"
 run_step lint "${LINT_CMD:-}"
 run_step unit "${UNIT_CMD:-}"

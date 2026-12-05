@@ -3,6 +3,7 @@
 .harness/.last-green
 .harness/.last-fail
 .harness/active-feature
+.harness/.diagrams-ok
 # dependencies and build output
 node_modules/
 dist/
