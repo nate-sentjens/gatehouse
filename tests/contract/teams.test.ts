@@ -589,12 +589,15 @@ describe("F19 team leads", () => {
     expectStatus(lead, 200);
     expect(lead.body.items.every((e: any) => e.order_id === m.order.id)).toBe(true);
     expect(lead.body.items).toHaveLength(2);
-    expect(lead.body.summary).toEqual({ gross_cents: 2000, refunded_cents: 1000, net_cents: 1000 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(lead.body.summary).toEqual({ gross_cents: 2000, refunded_cents: 1000, net_cents: 1000, fees_cents: 0, tax_cents: 0 });
 
     const top = await get(`/api/orgs/${w.org.id}/ledger`, w.torontoLead.token);
-    expect(top.body.summary).toEqual({ gross_cents: 5000, refunded_cents: 1000, net_cents: 4000 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(top.body.summary).toEqual({ gross_cents: 5000, refunded_cents: 1000, net_cents: 4000, fees_cents: 0, tax_cents: 0 });
     const owner = await get(`/api/orgs/${w.org.id}/ledger`, w.owner.token);
-    expect(owner.body.summary).toEqual({ gross_cents: 10000, refunded_cents: 1000, net_cents: 9000 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(owner.body.summary).toEqual({ gross_cents: 10000, refunded_cents: 1000, net_cents: 9000, fees_cents: 0, tax_cents: 0 });
   });
 
   // delta-1: R184 (amendment) 403 only for staff who lead no team; a lead with no events gets an empty ledger.
@@ -606,7 +609,8 @@ describe("F19 team leads", () => {
     expectStatus(res, 200);
     expect(res.body.items).toEqual([]);
     expect(res.body.next_cursor).toBeNull();
-    expect(res.body.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(res.body.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0, fees_cents: 0, tax_cents: 0 });
   });
 
   // delta-1: R185 a lead manages only their own webhooks; the owner sees all (D28).

@@ -69,7 +69,8 @@ describe("F12 event cancellation", () => {
     // R70 R115: ledger refund entries equal the voided paid tickets' prices.
     const ledger = await get(`/api/orgs/${s.org.id}/ledger`, s.owner.token);
     expectStatus(ledger, 200);
-    expect(ledger.body.summary).toEqual({ gross_cents: 6000, refunded_cents: 6000, net_cents: 0 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(ledger.body.summary).toEqual({ gross_cents: 6000, refunded_cents: 6000, net_cents: 0, fees_cents: 0, tax_cents: 0 });
     const refunds = ledger.body.items.filter((e: any) => e.type === "refund");
     expect(refunds.reduce((sum: number, e: any) => sum + e.amount_cents, 0)).toBe(6000);
 
@@ -151,6 +152,7 @@ describe("F12 event cancellation", () => {
     const o = await get(`/api/orders/${free.order.id}`, buyer.token);
     for (const t of o.body.tickets) expect(t.status).toBe("void");
     const ledger = await get(`/api/orgs/${s.org.id}/ledger`, s.owner.token);
-    expect(ledger.body.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(ledger.body.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0, fees_cents: 0, tax_cents: 0 });
   });
 });

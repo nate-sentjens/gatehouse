@@ -286,7 +286,8 @@ describe("F8 ledger", () => {
       expect(Number.isInteger(e.amount_cents)).toBe(true);
       expectIsoZ(e.created_at);
     }
-    expect(l.summary).toEqual({ gross_cents: 5000, refunded_cents: 2500, net_cents: 2500 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(l.summary).toEqual({ gross_cents: 5000, refunded_cents: 2500, net_cents: 2500, fees_cents: 0, tax_cents: 0 });
   });
 
   it("R112: summary covers the whole org whatever page is returned", async () => {
@@ -306,7 +307,8 @@ describe("F8 ledger", () => {
     expect(page2.items).toHaveLength(1);
     expect(page2.items[0].id).not.toBe(page1.items[0].id);
     expect(page2.summary).toEqual(full.summary);
-    expect(full.summary).toEqual({ gross_cents: 6000, refunded_cents: 1000, net_cents: 5000 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(full.summary).toEqual({ gross_cents: 6000, refunded_cents: 1000, net_cents: 5000, fees_cents: 0, tax_cents: 0 });
   });
 
   it("R113: a payment entry is unchanged after its order is refunded", async () => {
@@ -329,7 +331,8 @@ describe("F8 ledger", () => {
     expect(order.order.status).toBe("paid");
     const l = await ledger(s.org.id, s.owner.token);
     expect(l.items).toHaveLength(0);
-    expect(l.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0 });
+    // delta-2: R215 summary gains fees_cents and tax_cents (0 here: no fees, no tax).
+    expect(l.summary).toEqual({ gross_cents: 0, refunded_cents: 0, net_cents: 0, fees_cents: 0, tax_cents: 0 });
   });
 
   it("R112 R22: staff gets 403, outsiders 404, no token 401", async () => {
