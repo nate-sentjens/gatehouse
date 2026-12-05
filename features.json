@@ -360,8 +360,41 @@
       "refunds-ledger.test.ts > R83 R110: Idempotency-Key is required on refunds (400)",
       "ticket-types.test.ts > R68/R82: concurrent quantity PATCHes and orders never oversell"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "orders.test.ts > R100 R103: /api/me/tickets lists tickets whose holder_email is the caller's",
+        "orders.test.ts > R101: org order list excludes other orgs' orders",
+        "orders.test.ts > R101: org order list is for owner and staff; outsiders get 404",
+        "orders.test.ts > R102: ticket codes are long, unique and not sequential",
+        "orders.test.ts > R103: holder_email defaults to the buyer's email",
+        "orders.test.ts > R74 R80: creates a pending order with expires_at, total_cents and items",
+        "orders.test.ts > R74: invalid items shapes return 400 validation_error",
+        "orders.test.ts > R74: requires authentication",
+        "orders.test.ts > R75: draft, cancelled and unknown events return 404",
+        "orders.test.ts > R76: all-or-nothing \u2014 one unfillable line holds nothing and returns 409 sold_out",
+        "orders.test.ts > R77: a ticket type from another event returns 400 validation_error",
+        "orders.test.ts > R78: lines for one ticket type are summed against max_per_order",
+        "orders.test.ts > R78: max_per_order defaults to 10",
+        "orders.test.ts > R79: ordering after the event has started returns 409 sales_closed",
+        "orders.test.ts > R79: ordering before sales_start or after sales_end returns 409 sales_closed",
+        "orders.test.ts > R81: a zero-total order is paid immediately with tickets and no ledger entry",
+        "orders.test.ts > R82 R76: concurrent two-line orders keep both ticket types consistent",
+        "orders.test.ts > R82: 30 concurrent buyers of 1 against quantity 10 \u2192 exactly 10 orders",
+        "orders.test.ts > R82: concurrent multi-quantity orders never exceed quantity",
+        "orders.test.ts > R83: keys are scoped per user",
+        "orders.test.ts > R83: missing, empty, too long or non-printable Idempotency-Key \u2192 400",
+        "orders.test.ts > R84: line order and splitting don't make a body different",
+        "orders.test.ts > R84: same key and body replays the original response and creates nothing",
+        "orders.test.ts > R85: same key on a different event \u2192 409 idempotency_conflict",
+        "orders.test.ts > R85: same key with a different body \u2192 409 idempotency_conflict",
+        "orders.test.ts > R86: a failed request doesn't use up its key",
+        "orders.test.ts > R87: 20 concurrent requests with the same key produce exactly one order",
+        "orders.test.ts > R99: /api/me/orders lists only the caller's orders, oldest first"
+      ],
+      "check": "check.sh --full green",
+      "commit": "54ace64"
+    }
   },
   {
     "id": "F7",

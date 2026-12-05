@@ -87,7 +87,7 @@ See `HARNESS.md`.
 | F3 Orgs, members and roles                                   | R17, R39–R47      | 20             | passing (`45f14a8`) |
 | F4 Events                                                    | R28, R48–R62      | 30             | passing (`19a8f50`) |
 | F5 Ticket types and remaining inventory                      | R63–R68           | 16             | not yet             |
-| F6 Orders                                                    | R74–R87, R98–R103 | 33             | not yet             |
+| F6 Orders                                                    | R74–R87, R98–R103 | 33             | passing (`54ace64`) |
 | F7 Mock payments, expiry and order cancellation              | R88–R96           | 15             | not yet             |
 | F8 Refunds and ledger                                        | R104–R115         | 25             | not yet             |
 | F9 Waitlist and promotion on released inventory              | R97, R116–R123    | 18             | not yet             |
@@ -99,7 +99,7 @@ See `HARNESS.md`.
 | F15 Non-functional                                           | R154–R156, R158   | 8              | not yet             |
 | F16 Permission matrix across org routes (slice after F4-F13) | R18–R27           | 29             | not yet             |
 
-Passing: 3 of 16 features. Generated from
+Passing: 4 of 16 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
