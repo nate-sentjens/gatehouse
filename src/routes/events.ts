@@ -150,7 +150,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: OrgParams }>("/orgs/:orgId/events", async (req, reply) => {
     const { userId } = caller(req);
     const { orgId } = req.params;
-    const scope = await eventScope(pool, orgId, userId);
+    // 404 for non-members before the 400 of a malformed team_id (R13, D26).
+    await eventScope(pool, orgId, userId);
     const teamRef = rawTeamRef(req.body, "team_id");
     const row = await withTx(pool, async (tx) => {
       // delta-1 (D30): FOR SHARE on the org row, so a team delete can't race this insert.
@@ -158,7 +159,9 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         await lockOrgRow(tx, orgId, "share");
         await loadTeam(tx, orgId, teamRef); // R180: 404 if not a team of this org
         // R181: staff in teams only for teams whose events they would cover.
-        if (!canSeeTeam(scope, teamRef)) {
+        // Security review (low): re-read the scope under the org lock, so a
+        // concurrent team change can't leave a stale "covers" decision.
+        if (!canSeeTeam(await eventScope(tx, orgId, userId), teamRef)) {
           throw errors.forbidden("You can only create events for teams you cover");
         }
       }

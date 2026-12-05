@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { type Tx, withTx } from "../db/pool.js";
+import { type Queryable, type Tx, withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
 import { parsePageParams, toPage } from "../http/pagination.js";
@@ -22,7 +22,7 @@ import {
   ledEventSql,
   leadsTeam,
 } from "../lib/access.js";
-import { isUuid } from "../lib/orgs.js";
+import { isUuid, lockOrgRow } from "../lib/orgs.js";
 import { refundedAmount } from "../lib/pricing.js";
 import { isoMillis } from "../lib/time.js";
 import { refundBody } from "../schemas/index.js";
@@ -71,18 +71,7 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
       // access can't replay): 404 not a member → 404 order not in this org
       // (R12) → 404 the caller can't see the order's event (R176) → 403
       // neither owner nor a lead of that event (R22, R183).
-      const scope = await eventScope(pool, orgId, me.userId);
-      if (!isUuid(orderId)) throw errors.notFound();
-      const { rows: found } = await pool.query<{ id: string; team_id: string | null }>(
-        `SELECT o.id, e.team_id FROM orders o JOIN events e ON e.id = o.event_id
-          WHERE o.id = $1 AND o.org_id = $2`,
-        [orderId, orgId],
-      );
-      const target = found[0];
-      if (!target || !canSeeTeam(scope, target.team_id)) throw errors.notFound();
-      if (scope.role !== "owner" && !leadsTeam(scope, target.team_id)) {
-        throw errors.forbidden("Only owners, or leads of this event, can issue refunds");
-      }
+      await assertMayRefund(pool, orgId, orderId, me.userId);
 
       // R110 (as R84): a completed same-key, same-body retry replays verbatim,
       // before the order-state and ticket checks.
@@ -100,6 +89,11 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
       const fingerprint = refundFingerprint(orgId, orderId, body.ticket_ids);
 
       const result = await withTx(pool, async (tx): Promise<StoredResponse> => {
+        // Security review (low): decide again under the org row FOR SHARE.
+        // Team membership changes and event moves take it FOR UPDATE / FOR
+        // SHARE first (D30), so a lead removed mid-request can't still refund.
+        await lockOrgRow(tx, orgId, "share");
+        await assertMayRefund(tx, orgId, orderId, me.userId);
         const prior = await claimKey(tx, me.userId, "refund", key, fingerprint);
         if (prior) return prior;
         const response: StoredResponse = {
@@ -164,6 +158,31 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
       },
     };
   });
+}
+
+/**
+ * Review #8, D27, in order: 404 not a member → 404 order not in this org
+ * (R12) → 404 the caller can't see the order's event (R176) → 403 neither
+ * owner nor a lead of that event (R22, R183).
+ */
+async function assertMayRefund(
+  db: Queryable,
+  orgId: string,
+  orderId: string,
+  userId: string,
+): Promise<void> {
+  const scope = await eventScope(db, orgId, userId);
+  if (!isUuid(orderId)) throw errors.notFound();
+  const { rows } = await db.query<{ team_id: string | null }>(
+    `SELECT e.team_id FROM orders o JOIN events e ON e.id = o.event_id
+      WHERE o.id = $1 AND o.org_id = $2`,
+    [orderId, orgId],
+  );
+  const target = rows[0];
+  if (!target || !canSeeTeam(scope, target.team_id)) throw errors.notFound();
+  if (scope.role !== "owner" && !leadsTeam(scope, target.team_id)) {
+    throw errors.forbidden("Only owners, or leads of this event, can issue refunds");
+  }
 }
 
 interface TicketState {
