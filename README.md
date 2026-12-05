@@ -25,6 +25,29 @@ overridden from the shell, e.g. `ORDER_HOLD_SECONDS=5 docker compose up`.
 
 Data persists across `docker compose restart`. `docker compose down -v` resets it.
 
+**Try it** (after `docker compose up`; needs `curl` and `jq`):
+
+```sh
+B=http://localhost:8080/api
+T=$(curl -s $B/auth/register -H 'content-type: application/json' \
+  -d '{"email":"me@example.com","password":"password-123","name":"Me"}' | jq -r .token)
+H="authorization: Bearer $T"; J='content-type: application/json'
+ORG=$(curl -s $B/orgs -H "$H" -H "$J" -d '{"name":"Demo","slug":"demo"}' | jq -r .org.id)
+EV=$(curl -s $B/orgs/$ORG/events -H "$H" -H "$J" -d '{"title":"Gig","description":"",
+  "timezone":"Europe/London","starts_at_local":"2027-06-01T19:00:00",
+  "ends_at_local":"2027-06-01T22:00:00"}' | jq -r .event.id)
+TT=$(curl -s $B/orgs/$ORG/events/$EV/ticket-types -H "$H" -H "$J" \
+  -d '{"name":"GA","price_cents":2500,"quantity":100}' | jq -r .ticket_type.id)
+curl -s -X POST $B/orgs/$ORG/events/$EV/publish -H "$H"
+ORDER=$(curl -s $B/events/$EV/orders -H "$H" -H "$J" -H "Idempotency-Key: demo-1" \
+  -d "{\"items\":[{\"ticket_type_id\":\"$TT\",\"quantity\":2}]}" | jq -r .order.id)
+curl -s $B/orders/$ORDER/pay -H "$H" -H "$J" -d '{"card_number":"4242424242424242"}'
+curl -s $B/me/tickets -H "$H"   # your 2 tickets, with check-in codes
+```
+
+Order creation needs an `Idempotency-Key` header. `4242424242424242` pays and
+`4000000000000002` is declined (402). Every route is in `docs/API.md`.
+
 **Dev loop:** `docker compose watch` rebuilds and restarts the app when `src/`,
 `migrations/` or the lockfile change.
 
@@ -84,7 +107,7 @@ run at startup.
 
 ```mermaid
 flowchart LR
-    C[Client] -->|HTTPS JSON /api| F
+    C[Client] -->|HTTP JSON /api| F
     subgraph App["app container (one Node process)"]
         F["Fastify: auth hook, id guard,<br/>zod validation, routes"]
         W["Expiry sweeper (1 s)<br/>+ retention pruning"]

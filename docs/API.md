@@ -64,6 +64,12 @@ route is implemented. The contract for each route is in `SPEC.md` §2.1.
 | GET    | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `200` list                          |
 | DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner, owning lead  | built: `204`                               |
 | GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner, owning lead  | built: `200` list                          |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/promo-codes`         | owner, staff        | built: `201 {promo_code}`                  |
+| GET    | `/api/orgs/{orgId}/events/{eventId}/promo-codes`         | owner, staff        | built: `200 {items, next_cursor}`          |
+| PATCH  | `/api/orgs/{orgId}/events/{eventId}/promo-codes/{promoId}` | owner, staff        | built: `200 {promo_code}`                  |
+| GET    | `/api/events/{eventId}/ticket-types/{ttId}/seats`        | none                | built: `200 {items, next_cursor}`          |
+| GET    | `/api/tickets/{ticketId}`                                | current holder      | built: `200 {ticket}`                      |
+| POST   | `/api/tickets/{ticketId}/transfer`                       | current holder      | built: `200 {ticket}`                      |
 
 ## Auth (F2: R29–R38)
 
@@ -106,7 +112,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Events (F4: R28, R48–R62) and ticket types (R63–R68)
 
-`event` is `{id, org_id, team_id, tax_rate_bps, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at}`. `ticket_type` is `{id, event_id, name, price_cents, fee_cents, quantity, max_per_order, sales_start, sales_end, remaining, created_at}`. `starts_at`, `ends_at`, `sales_start` and `sales_end` are `YYYY-MM-DDTHH:MM:SSZ`. `cover_url` is `null` until a cover has been uploaded. An event of another org, or an event id that is not a UUID, is 404 on every org route (R12). `team_id` is `null` for an event with no team, and is also returned on the public routes (R179).
+`event` is `{id, org_id, team_id, tax_rate_bps, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at}`. `ticket_type` is `{id, event_id, name, price_cents, fee_cents, seated, quantity, max_per_order, sales_start, sales_end, remaining, created_at}`. `starts_at`, `ends_at`, `sales_start` and `sales_end` are `YYYY-MM-DDTHH:MM:SSZ`. `cover_url` is `null` until a cover has been uploaded. An event of another org, or an event id that is not a UUID, is 404 on every org route (R12). `team_id` is `null` for an event with no team, and is also returned on the public routes (R179).
 
 **Team-scoped access (F18, delta-1: R172–R182).** Owners, and staff in no team, see every event of the org. Staff in at least one team see only events with no team or whose team is in the subtree of one of their teams; never up or sideways. Every org route that takes an event, or an order of it, answers 404 for an event the caller can't see (get, PATCH, publish, cancel, ticket types, check-in, attendees, CSV, cover, `GET /api/orders/{id}`, pay, cancel). The org event list and org order list are filtered by the same rule. Public routes and a buyer's own orders and tickets ignore teams.
 
@@ -130,7 +136,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Orders, payments and tickets (F6: R74–R87, R98–R103; F7: R88–R96)
 
-`order` is `{id, user_id, event_id, items: [{ticket_type_id, quantity, unit_price_cents, unit_discount_cents, unit_fee_cents, unit_tax_cents}], subtotal_cents, discount_cents, fees_cents, tax_cents, total_cents, status, expires_at, card_last4, created_at}`. `ticket` is `{id, order_id, ticket_type_id, event_id, holder_email, holder_name, code, status, price_paid_cents, fee_cents, tax_cents, refunded_cents, checked_in_at, created_at}`.
+`order` is `{id, user_id, event_id, items: [{ticket_type_id, quantity, seats, unit_price_cents, unit_discount_cents, unit_fee_cents, unit_tax_cents}], promo_code, subtotal_cents, discount_cents, fees_cents, tax_cents, total_cents, status, expires_at, card_last4, created_at}`. `ticket` is `{id, order_id, ticket_type_id, event_id, holder_email, holder_name, code, seat, status, price_paid_cents, fee_cents, tax_cents, refunded_cents, transfer_count, checked_in_at, created_at}` (`code` is omitted where the caller may not see it, R241).
 
 **Pricing (F20, delta-2: R205–R209, D34).** Each order line is priced when the order is created and never changes afterwards: unit price, unit discount (promo codes, F21), unit fee and unit tax = `(price − discount + fee) × tax_rate_bps / 10,000`, rounded to the nearest cent with halves up. `subtotal_cents`, `discount_cents`, `fees_cents` and `tax_cents` are sums over the order's tickets; `total_cents = subtotal − discount + fees + tax`. An order is free (created `paid`, with `expires_at: null`, D8; waitlist promotions too) only when `total_cents` is 0, so a price-0 ticket with a fee is not free. Tickets copy their line's snapshot when issued (`price_paid_cents` = price − discount). `refunded_cents` is `null` until the ticket is void. A pending order past `expires_at` is always shown as `expired`, even before the sweeper has recorded it.
 
@@ -142,7 +148,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
   - 409 `sales_closed`: before `sales_start`, from `sales_end` on, or once the event has started.
   - 409 `sold_out`: any line can't be filled, so nothing is held.
 
-  A pending order holds stock for `ORDER_HOLD_SECONDS` and has `tickets: []`. A zero-total order is created `paid`, with tickets and no ledger entry. Replaying the same key with the same body (line order and splitting don't matter) returns the stored response. A failed request doesn't use up its key. Keys are per user and are remembered for 48 h.
+  A pending order holds stock for `ORDER_HOLD_SECONDS` and has `tickets: []`. A zero-total order is created `paid`, with tickets and no ledger entry. Replaying the same key with the same body (line order and splitting don't matter) returns the stored response (the same JSON; key order may differ, since it is stored as `jsonb`). A failed request doesn't use up its key. Keys are per user and are remembered for 48 h.
 
 - `POST /api/orders/{orderId}/pay` (buyer) `{card_number}` → `200 {order, tickets}`. Errors, in order:
   - 404: the caller can't see the order (not the buyer, and not an org member who can see its event).
