@@ -1,10 +1,16 @@
 /**
  * F13 CSV helpers (R129–R135). RFC 4180: comma-separated, `"` quoting with
  * `""` escapes, CRLF or LF line ends. Parsing never throws on content; it
- * returns null only when a quoted field is never closed.
+ * returns null only when a quoted field is never closed. With `maxRows`, it
+ * stops once it has more than `maxRows` rows and returns those `maxRows + 1`,
+ * so an oversized file is rejected without parsing all of it.
  */
-export function parseCsv(text: string): string[][] | null {
+export function parseCsv(text: string, maxRows = Infinity): string[][] | null {
   const rows: string[][] = [];
+  // Blank lines (a single empty cell) are not rows.
+  const keep = (r: string[]) => {
+    if (!(r.length === 1 && r[0] === "")) rows.push(r);
+  };
   let row: string[] = [];
   let cell = "";
   let quoted = false;
@@ -25,7 +31,8 @@ export function parseCsv(text: string): string[][] | null {
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && text[i + 1] === "\n") i++;
       row.push(cell);
-      rows.push(row);
+      keep(row);
+      if (rows.length > maxRows) return rows;
       row = [];
       cell = "";
       sawAny = false;
@@ -34,10 +41,9 @@ export function parseCsv(text: string): string[][] | null {
   if (quoted) return null;
   if (sawAny) {
     row.push(cell);
-    rows.push(row);
+    keep(row);
   }
-  // Blank lines (a single empty cell) are not rows.
-  return rows.filter((r) => !(r.length === 1 && r[0] === ""));
+  return rows;
 }
 
 /**

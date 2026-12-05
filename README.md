@@ -134,6 +134,8 @@ migrations/        SQL schema; constraints enforce the invariants
   concurrent pay or cancel shows `available` on the seat map while ordering it returns 409
   `seat_unavailable` until the sweeper releases it (about a second). No seat is ever held or
   sold twice.
+- The attendee CSV export (R134) streams in batches of 1,000 tickets, so it isn't one snapshot:
+  a ticket checked in or refunded while a large export runs can show either status.
 - Seat-waitlist (R228) and seated CSV import rows (R229) have no contract test (tests were
   locked); both were checked against the running stack with a scratch test before commit.
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the

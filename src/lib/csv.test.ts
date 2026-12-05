@@ -34,3 +34,14 @@ describe("csvCell (R135)", () => {
     expect(csvLine(["a", "b,c"])).toBe('a,"b,c"\r\n');
   });
 });
+
+describe("parseCsv maxRows (security review)", () => {
+  it("stops after maxRows + 1 rows and skips blank lines in the count", () => {
+    const text = "h\n\n" + Array.from({ length: 50 }, (_, i) => `r${i}`).join("\n");
+    const rows = parseCsv(text, 3)!;
+    expect(rows).toEqual([["h"], ["r0"], ["r1"], ["r2"]]);
+  });
+  it("returns every row when under the limit", () => {
+    expect(parseCsv("a\nb\n", 5)).toEqual([["a"], ["b"]]);
+  });
+});

@@ -1,5 +1,7 @@
+import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { withTx } from "../db/pool.js";
+import { lockOrgRow } from "../lib/orgs.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
 import { readFilePart } from "../http/multipart.js";
@@ -19,6 +21,7 @@ import { attendeesQuery, checkInBody } from "../schemas/index.js";
 /** R133 */
 const MAX_IMPORT_BYTES = 1_048_576;
 const MAX_IMPORT_ROWS = 1000;
+const EXPORT_BATCH = 1000;
 
 export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
   const { pool, config } = app.ctx;
@@ -104,7 +107,7 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
       const { userId } = caller(req);
       const { orgId, eventId } = req.params;
       const event = await visibleOrgEvent(pool, orgId, userId, eventId); // R176
-      const bytes = await readFilePart(req, "CSV");
+      const bytes = await readFilePart(req, "CSV", MAX_IMPORT_BYTES);
       if (bytes.length > MAX_IMPORT_BYTES) {
         throw errors.payloadTooLarge("A CSV import can be at most 1,048,576 bytes");
       }
@@ -114,7 +117,8 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
       } catch {
         throw errors.validation("The file must be UTF-8");
       }
-      const table = parseCsv(text);
+      // Header + one row past the limit is enough to answer 413.
+      const table = parseCsv(text, MAX_IMPORT_ROWS + 1);
       if (!table) throw errors.validation("The file is not valid CSV (unterminated quote)");
       const [header, ...data] = table;
       const cols = (header ?? []).map((h) => h.trim().toLowerCase());
@@ -157,6 +161,10 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
       });
 
       return withTx(pool, async (tx) => {
+        // Security review (low): decide access again under the org row FOR
+        // SHARE (as refunds do), so a staff member removed mid-request can't import.
+        await lockOrgRow(tx, orgId, "share");
+        await visibleOrgEvent(tx, orgId, userId, eventId);
         // Lock order as order create: event FOR SHARE → ticket types (sorted).
         const { rows: ev } = await tx.query<{ status: string }>(
           "SELECT status FROM events WHERE id = $1 FOR SHARE",
@@ -214,40 +222,54 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
       const { userId } = caller(req);
       const { orgId, eventId } = req.params;
       const event = await visibleOrgEvent(pool, orgId, userId, eventId); // R176
-      const { rows } = await pool.query<{
-        id: string;
-        holder_email: string;
-        holder_name: string | null;
-        tt_name: string;
-        seat: string | null;
-        status: string;
-        checked_in_at: Date | null;
-      }>(
-        `SELECT k.id, k.holder_email, k.holder_name, t.name AS tt_name, k.seat, k.status, k.checked_in_at
-           FROM tickets k JOIN ticket_types t ON t.id = k.ticket_type_id
-          WHERE k.event_id = $1 ORDER BY k.seq`,
-        [event.id],
-      );
-      let body = csvLine([
-        "ticket_id",
-        "email",
-        "name",
-        "ticket_type",
-        "seat",
-        "status",
-        "checked_in_at",
-      ]);
-      for (const r of rows) {
-        body += csvLine([
-          r.id,
-          r.holder_email,
-          r.holder_name,
-          r.tt_name,
-          r.seat, // R230
-          r.status,
-          isoMillis(r.checked_in_at),
+      // Security review (medium): streamed in keyset batches, so memory stays
+      // bounded however many tickets the event has.
+      async function* lines(): AsyncGenerator<string> {
+        yield csvLine([
+          "ticket_id",
+          "email",
+          "name",
+          "ticket_type",
+          "seat",
+          "status",
+          "checked_in_at",
         ]);
+        let after = 0;
+        for (;;) {
+          const { rows } = await pool.query<{
+            id: string;
+            holder_email: string;
+            holder_name: string | null;
+            tt_name: string;
+            seat: string | null;
+            status: string;
+            checked_in_at: Date | null;
+            seq: string;
+          }>(
+            `SELECT k.id, k.holder_email, k.holder_name, t.name AS tt_name, k.seat, k.status,
+                    k.checked_in_at, k.seq
+               FROM tickets k JOIN ticket_types t ON t.id = k.ticket_type_id
+              WHERE k.event_id = $1 AND k.seq > $2 ORDER BY k.seq LIMIT $3`,
+            [event.id, after, EXPORT_BATCH],
+          );
+          let chunk = "";
+          for (const r of rows) {
+            chunk += csvLine([
+              r.id,
+              r.holder_email,
+              r.holder_name,
+              r.tt_name,
+              r.seat, // R230
+              r.status,
+              isoMillis(r.checked_in_at),
+            ]);
+          }
+          if (chunk) yield chunk;
+          if (rows.length < EXPORT_BATCH) return;
+          after = Number(rows[rows.length - 1]!.seq);
+        }
       }
+      const body = Readable.from(lines());
       return reply
         .type("text/csv; charset=utf-8")
         .header("content-disposition", `attachment; filename="attendees-${event.id}.csv"`)
