@@ -68,16 +68,13 @@ export async function ticketRoutes(app: FastifyInstance): Promise<void> {
       if (ticket.transfer_count >= 3) {
         throw errors.conflict("transfer_limit_reached", "This ticket has been transferred 3 times");
       }
-      // SPEC §4 (D36): the recipient's account name if they have one, else null.
-      const { rows: named } = await tx.query<{ name: string }>(
-        "SELECT name FROM users WHERE lower(email) = lower($1)",
-        [body.to_email],
-      );
+      // D36 (amended, F23 security review): holder_name is always null after
+      // a transfer, so a transfer can't probe whether an email has an account.
       const { rows: moved } = await tx.query<TicketRow>(
         `UPDATE tickets k SET holder_email = $2, holder_name = $3, code = $4,
                 transfer_count = transfer_count + 1
           WHERE k.id = $1 RETURNING ${TICKET_COLUMNS}`,
-        [ticket.id, body.to_email, named[0]?.name ?? null, generateTicketCode()],
+        [ticket.id, body.to_email, null, generateTicketCode()],
       );
       const updated = moved[0]!;
       // R240: same transaction; no code in the payload (R146).

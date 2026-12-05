@@ -10,11 +10,32 @@ import { errors, zodIssues } from "./errors.js";
 export const UNPARSEABLE_BODY = Symbol("unparseable-body");
 
 /**
+ * Sentinel for a JSON body with U+0000 in any string or key (raw or as
+ * `\u0000`). Postgres rejects NUL in every text column, so letting it through
+ * would turn into a 500 (R157). Reported as 400 by `parseBody`, like
+ * UNPARSEABLE_BODY.
+ */
+export const NUL_IN_BODY = Symbol("nul-in-body");
+
+/** True if any string or object key in a parsed JSON value contains U+0000. */
+export function containsNul(value: unknown): boolean {
+  if (typeof value === "string") return value.includes("\u0000");
+  if (Array.isArray(value)) return value.some(containsNul);
+  if (value !== null && typeof value === "object") {
+    return Object.entries(value).some(([k, v]) => k.includes("\u0000") || containsNul(v));
+  }
+  return false;
+}
+
+/**
  * Validate a request body against a strict schema. Call this only after the
  * caller is authenticated and the target resource is loaded and authorised.
  */
 export function parseBody<T>(schema: ZodType<T>, body: unknown): T {
   if (body === UNPARSEABLE_BODY) throw errors.validation("Request body must be valid JSON");
+  if (body === NUL_IN_BODY) {
+    throw errors.validation("Request body must not contain the NUL character (U+0000)");
+  }
   const result = schema.safeParse(body ?? {});
   if (!result.success) throw errors.validation("Invalid input", zodIssues(result.error));
   return result.data;

@@ -222,7 +222,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 | POST | `/api/tickets/{ticketId}/transfer` | current holder | `200 {ticket}` (no `code`) |
 
 - The current holder is the caller whose email matches `holder_email`, ignoring case. Anyone else, unknown or malformed ids included, gets 404, and so does the buyer once the ticket has moved on.
-- Body: `{to_email}`, a valid email different from the holder's (ignoring case), else 400 `validation_error`. The recipient needs no account; `holder_name` becomes their account name, or `null`.
+- Body: `{to_email}`, a valid email different from the holder's (ignoring case), else 400 `validation_error`. The recipient needs no account; `holder_name` becomes `null` (D36: no account lookup, so a transfer can't reveal whether an email has an account).
 - Errors in order: 404 → 400 → 409 `ticket_void` → `ticket_checked_in` → `transfer_closed` (event not published, or it has started) → `transfer_limit_reached` (already 3 transfers).
 - A transfer sets `holder_email`, issues a new `code` (the old one checks in as 404), and adds 1 to `transfer_count`. `id`, order, seat and prices stay the same. It fires `ticket.transferred` with `{ticket (no code), from_email, to_email}`.
 - Who sees `code`: the current holder (`GET /api/tickets/{id}`, `GET /api/me/tickets`) and org owners/staff who can see the event. `GET /api/orders/{orderId}` shows the buyer every ticket of the order, without `code` for tickets someone else holds. Tickets now carry `transfer_count` and `seat` (`null` until seated types exist, F22).

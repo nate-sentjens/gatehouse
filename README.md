@@ -127,6 +127,7 @@ migrations/        SQL schema; constraints enforce the invariants
   `promo_code_exhausted`. A waitlist join or a promo code create/PATCH racing an event cancel can
   slip in just before the cancel commits. The promo lock-order exception (D33) also covers the
   sweeper; a deadlock is retried 3 times before a 500.
+- A ticket transferred to an email with no account goes to whoever registers that email first (registration has no email verification; R231, R235, D36).
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 

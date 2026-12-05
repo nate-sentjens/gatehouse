@@ -8,7 +8,7 @@ import type { AppContext } from "./context.js";
 import { registerAuth } from "./http/auth.js";
 import { registerIdParamGuard } from "./http/params.js";
 import { errors, toErrorResponse, RETRY_AFTER_SECONDS } from "./http/errors.js";
-import { UNPARSEABLE_BODY } from "./http/validation.js";
+import { containsNul, NUL_IN_BODY, UNPARSEABLE_BODY } from "./http/validation.js";
 import { apiRoutes } from "./routes/index.js";
 import { configureWaitlist } from "./lib/waitlist.js";
 
@@ -52,11 +52,14 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
     const text = typeof body === "string" ? body : body.toString("utf8");
     if (text.trim() === "") return done(null, undefined);
+    let parsed: unknown;
     try {
-      done(null, JSON.parse(text));
+      parsed = JSON.parse(text);
     } catch {
-      done(null, UNPARSEABLE_BODY);
+      return done(null, UNPARSEABLE_BODY);
     }
+    // R157: NUL can't be stored in Postgres text; reject it as a bad body.
+    done(null, containsNul(parsed) ? NUL_IN_BODY : parsed);
   });
   app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, _body, done) => {
     done(null, UNPARSEABLE_BODY);

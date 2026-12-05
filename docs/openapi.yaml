@@ -4340,7 +4340,7 @@ components:
           type:
           - string
           - 'null'
-          description: Buyer's name at purchase; after a transfer the recipient's account name, or null if they have none
+          description: Buyer's name at purchase; null after a transfer (D36)
             (D36).
         seat:
           type:
@@ -4429,7 +4429,7 @@ components:
           type:
           - string
           - 'null'
-          description: Buyer's name at purchase; after a transfer the recipient's account name, or null if they have none
+          description: Buyer's name at purchase; null after a transfer (D36)
             (D36).
         seat:
           type:

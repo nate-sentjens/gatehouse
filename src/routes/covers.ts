@@ -55,9 +55,11 @@ export async function coverRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return withTx(pool, async (tx) => {
-      // Read under FOR SHARE so a concurrent cancel can't slip in between.
+      // Locked FOR NO KEY UPDATE (the UPDATE below needs it anyway): with FOR
+      // SHARE, two concurrent uploads both held it and deadlocked upgrading.
+      // Also keeps a concurrent cancel from slipping in between.
       const { rows } = await tx.query<{ status: string }>(
-        "SELECT status FROM events WHERE id = $1 FOR SHARE",
+        "SELECT status FROM events WHERE id = $1 FOR NO KEY UPDATE",
         [event.id],
       );
       if (rows[0]?.status === "cancelled") {
