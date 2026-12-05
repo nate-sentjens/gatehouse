@@ -22,7 +22,11 @@ async function waitForDb(pool: Pool, attempts = 30): Promise<void> {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const pool = createPool(config.databaseUrl);
+  const pool = createPool(config.databaseUrl, {
+    max: config.dbPoolMax,
+    waitMs: config.dbPoolWaitMs,
+    statementTimeoutMs: config.dbStatementTimeoutMs,
+  });
   const app = await buildApp({ config, pool });
 
   await waitForDb(pool);

@@ -11,6 +11,10 @@ export interface Config {
   webhookRetryBaseSeconds: number;
   /** R9, R153: lowercased hostnames exempt from the private-address block. */
   webhookAllowedHosts: string[];
+  /** Overload (R154): bounded DB pool, how long a request waits for a connection, statement cap. */
+  dbPoolMax: number;
+  dbPoolWaitMs: number;
+  dbStatementTimeoutMs: number;
   /** Key that signs pagination cursors (R16). Random per process unless set. */
   cursorSecret: Buffer;
 }
@@ -40,6 +44,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .split(",")
       .map((h) => h.trim().toLowerCase())
       .filter((h) => h.length > 0),
+    dbPoolMax: intVar(env, "DB_POOL_MAX", 20, 1),
+    dbPoolWaitMs: intVar(env, "DB_POOL_WAIT_MS", 3000, 1),
+    dbStatementTimeoutMs: intVar(env, "DB_STATEMENT_TIMEOUT_MS", 10000, 1),
     cursorSecret: env.CURSOR_SECRET ? Buffer.from(env.CURSOR_SECRET, "utf8") : randomBytes(32),
   };
 }

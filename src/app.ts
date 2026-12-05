@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import type { AppContext } from "./context.js";
 import { registerAuth } from "./http/auth.js";
 import { registerIdParamGuard } from "./http/params.js";
-import { errors, toErrorResponse } from "./http/errors.js";
+import { errors, toErrorResponse, RETRY_AFTER_SECONDS } from "./http/errors.js";
 import { UNPARSEABLE_BODY } from "./http/validation.js";
 import { apiRoutes } from "./routes/index.js";
 
@@ -62,7 +62,10 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
 
   app.setErrorHandler((err, req, reply) => {
     const { status, body } = toErrorResponse(err);
-    if (status >= 500 && status !== 501) req.log.error({ err }, "request failed");
+    if (status === 503) {
+      req.log.warn({ err }, "overloaded");
+      void reply.header("retry-after", String(RETRY_AFTER_SECONDS));
+    } else if (status >= 500 && status !== 501) req.log.error({ err }, "request failed");
     void reply.status(status).send(body);
   });
   app.setNotFoundHandler((_req, reply) => {

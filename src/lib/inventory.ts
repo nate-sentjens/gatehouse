@@ -53,13 +53,13 @@ export async function lockOrderTicketTypes(tx: Tx, orderId: string): Promise<voi
  * locks of all their ticket types. Returns the ids that were expired (F9 will
  * promote the waitlist from these).
  */
-export async function expireOrders(tx: Tx, orderIds: string[]): Promise<string[]> {
+export async function expireOrders(tx: Tx, orderIds: string[], asOf: Date): Promise<string[]> {
   if (orderIds.length === 0) return [];
   const { rows } = await tx.query<{ id: string }>(
     `UPDATE orders SET status = 'expired'
-      WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= now()
+      WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= $2
       RETURNING id`,
-    [orderIds],
+    [orderIds, asOf],
   );
   const expired = rows.map((r) => r.id);
   if (expired.length > 0) {
@@ -82,6 +82,16 @@ export async function expireOrders(tx: Tx, orderIds: string[]): Promise<string[]
  */
 const HOLDS_ANY_OF_PARAM1 = `EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS want(id)
   JOIN order_items i ON i.order_id = o.id AND i.ticket_type_id = want.id)`;
+
+/**
+ * R95: the wall clock after a lock was granted. Postgres `now()` is the
+ * transaction's start time, so an expiry or sales-window predicate evaluated
+ * after waiting on a lock must use this instead. Lock-free reads keep `now()`.
+ */
+export async function clockAfterLock(tx: Tx): Promise<Date> {
+  const { rows } = await tx.query<{ t: Date }>("SELECT clock_timestamp() AS t");
+  return rows[0]!.t;
+}
 
 /** Ticket types held by the given orders (no locks). */
 async function ticketTypesOf(tx: Tx, orderIds: string[]): Promise<string[]> {
@@ -108,7 +118,7 @@ export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]
   if (ticketTypeIds.length === 0) return;
   const { rows: due } = await tx.query<{ id: string }>(
     `SELECT o.id FROM orders o
-      WHERE o.status = 'pending' AND o.expires_at <= now() AND ${HOLDS_ANY_OF_PARAM1}`,
+      WHERE o.status = 'pending' AND o.expires_at <= clock_timestamp() AND ${HOLDS_ANY_OF_PARAM1}`,
     [ticketTypeIds],
   );
   const lockSet = [
@@ -121,19 +131,21 @@ export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]
     ]),
   ];
   await lockTicketTypes(tx, lockSet);
+  const asOf = await clockAfterLock(tx);
   const { rows } = await tx.query<{ id: string }>(
     `SELECT o.id FROM orders o
-      WHERE o.status = 'pending' AND o.expires_at <= now()
+      WHERE o.status = 'pending' AND o.expires_at <= $3
         AND ${HOLDS_ANY_OF_PARAM1}
         AND NOT EXISTS (SELECT 1 FROM order_items i
                          WHERE i.order_id = o.id AND NOT (i.ticket_type_id = ANY($2::uuid[])))
       ORDER BY o.id
       FOR UPDATE SKIP LOCKED`,
-    [ticketTypeIds, lockSet],
+    [ticketTypeIds, lockSet, asOf],
   );
   await expireOrders(
     tx,
     rows.map((r) => r.id),
+    asOf,
   );
 }
 
@@ -146,24 +158,52 @@ export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]
 export async function sweepExpiredOrders(pool: Pool, batch = 200): Promise<number> {
   return withTx(pool, async (tx) => {
     const { rows: candidates } = await tx.query<{ id: string }>(
-      `SELECT id FROM orders WHERE status = 'pending' AND expires_at <= now()
+      `SELECT id FROM orders WHERE status = 'pending' AND expires_at <= clock_timestamp()
         ORDER BY expires_at LIMIT $1`,
       [batch],
     );
     if (candidates.length === 0) return 0;
     const ids = candidates.map((r) => r.id);
     await lockTicketTypes(tx, await ticketTypesOf(tx, ids));
+    const asOf = await clockAfterLock(tx);
     const { rows } = await tx.query<{ id: string }>(
-      `SELECT id FROM orders WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= now()
+      `SELECT id FROM orders WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= $2
         ORDER BY id FOR UPDATE SKIP LOCKED`,
-      [ids],
+      [ids, asOf],
     );
     const expired = await expireOrders(
       tx,
       rows.map((r) => r.id),
+      asOf,
     );
     return expired.length;
   });
+}
+
+/** Prune about once a minute (sessions and login_failures have no time index). */
+const PRUNE_EVERY_TICKS = 60;
+
+/**
+ * Retention: login failures older than an hour (the lockout window is shorter),
+ * idempotency keys past their 48 h window and sessions that have
+ * expired or been revoked are deleted (at most `batch` rows each per tick).
+ */
+export async function pruneStaleRows(pool: Pool, batch = 500): Promise<void> {
+  await pool.query(
+    `DELETE FROM idempotency_keys WHERE ctid IN (
+       SELECT ctid FROM idempotency_keys WHERE created_at < now() - interval '48 hours' LIMIT $1)`,
+    [batch],
+  );
+  await pool.query(
+    `DELETE FROM sessions WHERE ctid IN (
+       SELECT ctid FROM sessions WHERE expires_at < now() OR revoked_at IS NOT NULL LIMIT $1)`,
+    [batch],
+  );
+  await pool.query(
+    `DELETE FROM login_failures WHERE ctid IN (
+       SELECT ctid FROM login_failures WHERE created_at < now() - interval '1 hour' LIMIT $1)`,
+    [batch],
+  );
 }
 
 /** R94: the sweeper runs every second until stopped. Failures are logged and retried next tick. */
@@ -173,10 +213,13 @@ export function startExpirySweeper(
   intervalMs = 1000,
 ): () => void {
   let running = false;
+  let tick = 0;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
+    tick += 1;
     sweepExpiredOrders(pool)
+      .then(() => (tick % PRUNE_EVERY_TICKS === 0 ? pruneStaleRows(pool) : undefined))
       .catch((err: unknown) => log.error({ err }, "expiry sweep failed"))
       .finally(() => {
         running = false;

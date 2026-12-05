@@ -34,9 +34,10 @@ export const ERROR_CODES = {
   ],
   413: ["payload_too_large"],
   429: ["rate_limited"],
-  // Not in the spec: used only by skeleton stubs and unexpected failures.
+  // Not in the spec: used only by skeleton stubs, unexpected failures and overload (D21).
   500: ["internal_error"],
   501: ["not_implemented"],
+  503: ["service_unavailable"],
 } as const;
 
 type CodesByStatus = typeof ERROR_CODES;
@@ -84,7 +85,26 @@ export const errors = {
   rateLimited: (message = "Too many requests; try again later") =>
     new AppError(429, "rate_limited", message),
   notImplemented: () => new AppError(501, "not_implemented", "Not implemented yet"),
+  unavailable: () => new AppError(503, "service_unavailable", "The service is busy; retry shortly"),
 };
+
+/** Seconds a 503 asks the client to wait (Retry-After header). */
+export const RETRY_AFTER_SECONDS = 1;
+
+/**
+ * D21: overload, not a bug. node-postgres reports a full pool (no connection
+ * within `connectionTimeoutMillis`) with these messages; Postgres reports a
+ * statement over `statement_timeout` as 57014 and a full server as 53300.
+ */
+const POOL_TIMEOUT_MESSAGES = new Set([
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+]);
+export function isOverload(err: unknown): boolean {
+  if (err instanceof Error && POOL_TIMEOUT_MESSAGES.has(err.message)) return true;
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "57014" || code === "53300";
+}
 
 export function zodIssues(err: ZodError): FieldIssue[] {
   return err.issues.map((i) => ({
@@ -166,6 +186,7 @@ export function toErrorResponse(err: unknown): { status: number; body: ErrorBody
     return toErrorResponse(errors.validation("Invalid input", zodIssues(err)));
   }
 
+  if (isOverload(err)) return toErrorResponse(errors.unavailable());
   if (isPgError(err)) {
     const mapped = pgErrorToAppError(err);
     if (mapped) return toErrorResponse(mapped);

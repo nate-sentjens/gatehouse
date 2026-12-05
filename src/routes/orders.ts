@@ -4,7 +4,20 @@ import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
 import { parsePageParams, toPage } from "../http/pagination.js";
 import { parseBody } from "../http/validation.js";
-import { lockAndReleaseExpiredHolds, lockOrderTicketTypes, salesOpen } from "../lib/inventory.js";
+import {
+  claimKey,
+  completedResponse,
+  isIdempotencyKey,
+  parseIdempotencyKey,
+  saveResponse,
+  type StoredResponse,
+} from "../lib/idempotency.js";
+import {
+  clockAfterLock,
+  lockAndReleaseExpiredHolds,
+  lockOrderTicketTypes,
+  salesOpen,
+} from "../lib/inventory.js";
 import {
   mergeLines,
   ORDER_COLUMNS,
@@ -18,17 +31,13 @@ import {
 } from "../lib/orders.js";
 import { isUuid, requireMember } from "../lib/orgs.js";
 import { generateTicketCode } from "../lib/tokens.js";
-import { idempotencyKey } from "../schemas/common.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
 
 /** R89, R90: the mock card processor. */
 export const CARD_OK = "4242424242424242";
 export const CARD_DECLINED = "4000000000000002";
-
-interface StoredResponse {
-  status: number;
-  body: unknown;
-}
+/** D24: total units in one order (the largest max_per_order, R65). */
+export const MAX_UNITS_PER_ORDER = 1000;
 
 /** F6: R74–R87, R98–R103; F7: R88–R96 (pay, cancel, expiry). */
 export async function orderRoutes(app: FastifyInstance): Promise<void> {
@@ -44,15 +53,11 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     // if the event or ticket types have changed since. Only well-formed
     // requests can match, so the static 400s come first; for keys not seen
     // before, the order is 404 → 400 → 409.
-    const keyResult = idempotencyKey.safeParse(req.headers["idempotency-key"]);
+    const header = req.headers["idempotency-key"];
     const parsed = createOrderBody.safeParse(req.body);
-    if (keyResult.success && parsed.success && isUuid(eventId)) {
-      const replay = await storedResponse(
-        pool,
-        me.userId,
-        keyResult.data,
-        orderFingerprint(eventId, mergeLines(parsed.data.items)),
-      );
+    if (isIdempotencyKey(header) && parsed.success && isUuid(eventId)) {
+      const fp = orderFingerprint(eventId, mergeLines(parsed.data.items));
+      const replay = await completedResponse(pool, me.userId, "order_create", header, fp);
       if (replay) return reply.status(replay.status).send(replay.body);
     }
 
@@ -60,13 +65,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     const event = await publishedEvent(pool, eventId, false);
 
     // 400 (R83, R74, R77, R78)
-    if (!keyResult.success) {
-      throw errors.validation(
-        "Idempotency-Key header must be 1 to 255 printable ASCII characters",
-        [{ path: "Idempotency-Key", message: "required, 1-255 printable ASCII" }],
-      );
-    }
-    const key = keyResult.data;
+    const key = parseIdempotencyKey(header);
     const body = parseBody(createOrderBody, req.body);
     const lines = mergeLines(body.items);
     const ids = lines.map((l) => l.ticket_type_id);
@@ -89,49 +88,21 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         );
       }
     }
+    // D24: one order holds at most MAX_UNITS_PER_ORDER units in total (spec
+    // is silent; caps ticket rows and the stored replay per request).
+    if (lines.reduce((n, l) => n + l.quantity, 0) > MAX_UNITS_PER_ORDER) {
+      throw errors.validation(`An order can hold at most ${MAX_UNITS_PER_ORDER} tickets`, [
+        { path: "items", message: `total quantity over ${MAX_UNITS_PER_ORDER}` },
+      ]);
+    }
     const fingerprint = orderFingerprint(event.id, lines);
 
     const result = await withTx(pool, async (tx): Promise<StoredResponse> => {
-      // R84–R87: the key row is written in this transaction. A concurrent
-      // duplicate waits on the primary key, then replays; a failed request
-      // rolls back and leaves the key unused. Keys older than 48 h are reused.
-      const claimed = await tx.query(
-        `INSERT INTO idempotency_keys (user_id, operation, key, fingerprint)
-         VALUES ($1, 'order_create', $2, $3)
-         ON CONFLICT (user_id, operation, key) DO UPDATE
-           SET fingerprint = EXCLUDED.fingerprint, response_status = NULL,
-               response_body = NULL, created_at = now()
-           WHERE idempotency_keys.created_at < now() - interval '48 hours'
-         RETURNING 1`,
-        [me.userId, key, fingerprint],
-      );
-      if (claimed.rowCount === 0) {
-        const { rows } = await tx.query<{
-          fingerprint: string;
-          response_status: number;
-          response_body: unknown;
-        }>(
-          `SELECT fingerprint, response_status, response_body FROM idempotency_keys
-            WHERE user_id = $1 AND operation = 'order_create' AND key = $2`,
-          [me.userId, key],
-        );
-        const prior = rows[0]!;
-        if (prior.fingerprint !== fingerprint) {
-          throw errors.conflict(
-            "idempotency_conflict",
-            "This Idempotency-Key was already used with a different request",
-          );
-        }
-        return { status: prior.response_status, body: prior.response_body };
-      }
-
+      const prior = await claimKey(tx, me.userId, "order_create", key, fingerprint);
+      if (prior) return prior;
       const created = await createOrder(tx, me, eventId, lines, config.orderHoldSeconds);
       const response: StoredResponse = { status: 201, body: created };
-      await tx.query(
-        `UPDATE idempotency_keys SET response_status = $3, response_body = $4
-          WHERE user_id = $1 AND operation = 'order_create' AND key = $2`,
-        [me.userId, key, response.status, JSON.stringify(response.body)],
-      );
+      await saveResponse(tx, me.userId, "order_create", key, response);
       return response;
     });
     return reply.status(result.status).send(result.body);
@@ -253,23 +224,6 @@ function orderFingerprint(
   return JSON.stringify({ path: `/api/events/${eventId.toLowerCase()}/orders`, lines });
 }
 
-/** A completed response stored under (user, key) with this exact fingerprint, if any. */
-async function storedResponse(
-  db: Queryable,
-  userId: string,
-  key: string,
-  fingerprint: string,
-): Promise<StoredResponse | null> {
-  const { rows } = await db.query<{ response_status: number; response_body: unknown }>(
-    `SELECT response_status, response_body FROM idempotency_keys
-      WHERE user_id = $1 AND operation = 'order_create' AND key = $2 AND fingerprint = $3
-        AND response_status IS NOT NULL AND created_at >= now() - interval '48 hours'`,
-    [userId, key, fingerprint],
-  );
-  const row = rows[0];
-  return row ? { status: row.response_status, body: row.response_body } : null;
-}
-
 interface Caller {
   userId: string;
   email: string;
@@ -327,7 +281,7 @@ async function createOrder(
     sales_end: Date | null;
     now: Date;
   }>(
-    `SELECT id, price_cents, quantity, sold_count, held_count, sales_start, sales_end, now() AS now
+    `SELECT id, price_cents, quantity, sold_count, held_count, sales_start, sales_end, clock_timestamp() AS now
        FROM ticket_types WHERE id = ANY($1::uuid[])`,
     [ids],
   );
@@ -352,7 +306,7 @@ async function createOrder(
   const free = total === 0;
   const { rows: orders } = await tx.query<OrderRow>(
     `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at)
-     VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $7)
+     VALUES ($1, $2, $3, $4, $5, clock_timestamp() + make_interval(secs => $6), $7)
      RETURNING ${ORDER_COLUMNS}`,
     [
       me.userId,
@@ -398,12 +352,16 @@ async function loadOrder(db: Queryable, orderId: string): Promise<OrderRow> {
  * else 409 invalid_order_state (the sweeper records the expiry).
  */
 async function lockPendingOrder(tx: Tx, orderId: string): Promise<OrderRow> {
-  const { rows } = await tx.query<OrderRow & { live: boolean }>(
-    `SELECT ${ORDER_COLUMNS}, (o.expires_at > now()) AS live FROM orders o WHERE o.id = $1 FOR UPDATE`,
+  const { rows } = await tx.query<OrderRow>(
+    `SELECT ${ORDER_COLUMNS} FROM orders o WHERE o.id = $1 FOR UPDATE`,
     [orderId],
   );
   const order = rows[0]!;
-  if (order.status !== "pending" || !order.live) {
+  // R95: compare with the clock *after* the lock was granted. now() is the
+  // transaction's start time, so a pay that waited for the lock could treat
+  // an order that expired meanwhile as live.
+  const live = order.expires_at !== null && order.expires_at > (await clockAfterLock(tx));
+  if (order.status !== "pending" || !live) {
     throw errors.conflict("invalid_order_state", "This order is not pending");
   }
   return order;

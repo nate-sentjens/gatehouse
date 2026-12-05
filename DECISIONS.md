@@ -129,3 +129,29 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 - **Decision:** PATCH, publish, cancel and the ticket-type writes run in one transaction that locks the event row with `FOR UPDATE`. A ticket-type PATCH also locks the ticket-type row and checks `quantity >= sold_count + held_count` itself, returning 409 `quantity_below_sold`; the table's check constraint is the backstop. Precedence on these routes is 404 (org, then event), 403 (cancel: staff), 400 (body, times), then 409 (`event_cancelled`, `no_ticket_types`, `quantity_below_sold`). In F4, cancel only sets the status. F12 adds the cascade inside the same transaction.
 - **Consequence:** A publish or edit can't interleave with a cancel, so once a cancel commits, every later change sees `event_cancelled` (R54, R73).
+
+## D21. Overload fails fast as 503 (R154)
+
+- **Context:** Without limits, a burst queues on the DB pool without bound, and requests hang or time out as 500s.
+- **Decision:** The pool is bounded (`DB_POOL_MAX`, 20). A request that waits longer than `DB_POOL_WAIT_MS` (3 s) for a connection, a statement past `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`, 10 s; SQLSTATE 57014) or a server at its connection limit (53300) returns 503 `service_unavailable` in the spec's error shape with `Retry-After: 1`. 503 isn't in the spec's code list (like 500 and 501); SPEC §4 records it.
+- **Consequence:** Under overload clients get a quick, retryable answer. Verified with a 2-connection pool and 20 ms wait: 300 concurrent ledger reads gave only 200s and 503s with Retry-After. The R154 load run with defaults sees no 503s.
+
+## D22. Expiry checks after a lock use the clock, not `now()` (R95)
+
+- **Context:** In Postgres `now()` is the transaction's start time. A pay that waited on the order's row lock past `expires_at` would compare against the earlier time and charge an expired order.
+- **Decision:** Every expiry or sales-window predicate evaluated in a write path after a lock uses `clock_timestamp()`, read once after the lock (`clockAfterLock` in `src/lib/inventory.ts`): pay and cancel, the sales-window check and `expires_at` of order creation, the release queries of `lockAndReleaseExpiredHolds` and the sweeper. Lock-free reads keep `now()`.
+- **Consequence:** Verified: with the order row held in psql across its expiry, a pay that started before the expiry waited 8 s and got 409 `invalid_order_state`; nothing was charged.
+
+## D23. Refunds lock order → tickets → ticket types (R104–R111)
+
+- **Decision:** A refund locks the order row, then all its tickets (id order), then the affected ticket types (id order, D17), and does everything in one transaction with the idempotency key. Check-in locks only the ticket row. `refund_tickets.ticket_id` is unique as the backstop for "refunded at most once".
+- **Consequence:** Concurrent refunds of the same ticket serialise on the order row (one 201, the rest 409 `already_refunded`); a refund and a check-in of one ticket serialise on the ticket row, so they never both succeed.
+
+## D24. Resource limits from the post-F8 security review
+
+- **Context:** The security review found no cross-tenant or injection issues, but did find unbounded resource use.
+- **Decision:**
+  - An order holds at most 1,000 units in total (400 `validation_error`); before this, 100 lines × 1,000 meant 100,000 tickets and a ~40 MB stored replay per request.
+  - A refund checks membership, the order's org and the owner role before an idempotent replay, so a caller who lost access can't replay.
+  - The sweeper prunes, about once a minute, idempotency keys past 48 h, expired or revoked sessions and login failures older than an hour.
+- **Deferred (README, Known limitations):** a per-IP limit on `/auth/*` (the contract suite registers thousands of users from one address); paying a pending order of a cancelled event (closed by F12's cascade); cursors are signed, not encrypted, so `seq` gaps reveal volume.

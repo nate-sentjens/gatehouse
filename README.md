@@ -70,6 +70,11 @@ lookup starts from the partial index on pending orders and probes order lines
 by primary key, so its cost doesn't grow with the type's sales. Before this
 change it scanned every order line of the type: 20,219 lines in the first run.
 
+Overload: the DB pool is bounded (`DB_POOL_MAX`, default 20) and statements
+time out. A request that can't get a connection within `DB_POOL_WAIT_MS`
+gets 503 `service_unavailable` with `Retry-After: 1` instead of hanging
+(D21). The run above, repeated with the bounded pool, saw no 503s.
+
 ## Architecture
 
 TypeScript on Node 22, Fastify 5, PostgreSQL 18, with plain SQL migrations that
@@ -96,6 +101,11 @@ migrations/        SQL schema; constraints enforce the invariants
 - Login lockout under concurrency (R37): the app was checked directly (12 concurrent
   wrong-password logins → 10 × 401, 2 × 429; correct logins at 9 failures → 200), but the
   contract test only asserts no 5xx and a later 429. Left as is: the tests are locked.
+- Security review deferrals (D24): no per-IP rate limit on register/login (only the per-email
+  login lockout); a pending order of a cancelled event can still be paid until F12's cascade;
+  pagination cursors are signed but readable, so `seq` gaps reveal volume.
+- `order.refunded` (R111) and `ticket.checked_in` webhooks are written with F11 (webhook outbox).
+  Refunds and check-in are otherwise built.
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 

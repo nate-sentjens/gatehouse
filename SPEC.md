@@ -437,6 +437,9 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Rate limits elsewhere | Only login is rate-limited | Spec only defines login |
 | Time zone given as an offset (`+05:00`) or alias outside the tz database | 400 `validation_error`; only IANA-style names the runtime knows | "IANA name" (R55, D5) |
 | Malformed id (not a UUID) | In a path: 404 `not_found`; in a JSON body: 400 `validation_error`; stray DB value/constraint errors map to 400/409, never 500 | R12, R157 (D19) |
+| Overload (DB pool exhausted, statement timeout) | 503 `service_unavailable` in the error shape with `Retry-After: 1`; never a hang or 500 (D21) | R154 "correctness under load"; the spec's code list has no overload code |
+| Expiry checked after waiting on a lock | Compared with the wall clock after the lock (`clock_timestamp()`), not the transaction start (D22) | R95 "even if the order still shows `pending`" |
+| Total tickets in one order | At most 1,000 units across all lines (the largest `max_per_order`); more → 400 `validation_error`, checked after `max_per_order_exceeded` (D24) | Bounds ticket rows and stored replays per request |
 
 ---
 

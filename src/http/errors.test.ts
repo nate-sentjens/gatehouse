@@ -86,7 +86,7 @@ describe("toErrorResponse", () => {
     );
 
     it("other database errors stay a generic 500", () => {
-      for (const code of ["42P01", "40001", "53300"]) {
+      for (const code of ["42P01", "40001", "XX000"]) {
         expect(toErrorResponse(pg(code))).toEqual({
           status: 500,
           body: { error: { code: "internal_error", message: "Internal server error" } },
@@ -98,6 +98,27 @@ describe("toErrorResponse", () => {
       expect(
         toErrorResponse({ code: "FST_ERR_CTP_INVALID_MEDIA_TYPE", statusCode: 415 }).status,
       ).toBe(400);
+    });
+  });
+
+  describe("overload (D21)", () => {
+    const busy = {
+      error: { code: "service_unavailable", message: "The service is busy; retry shortly" },
+    };
+    it("a full pool is 503 service_unavailable", () => {
+      expect(toErrorResponse(new Error("timeout exceeded when trying to connect"))).toEqual({
+        status: 503,
+        body: busy,
+      });
+    });
+    it("statement timeout (57014) and too many connections (53300) are 503", () => {
+      for (const code of ["57014", "53300"]) {
+        const err = Object.assign(new Error("x"), { code, severity: "ERROR" });
+        expect(toErrorResponse(err)).toEqual({ status: 503, body: busy });
+      }
+    });
+    it("other errors stay 500", () => {
+      expect(toErrorResponse(new Error("boom")).status).toBe(500);
     });
   });
 });

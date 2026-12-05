@@ -106,7 +106,15 @@ export const payBody = z.strictObject({ card_number: z.string() });
 
 // ---- refunds (R104)
 export const refundBody = z.strictObject({
-  ticket_ids: z.array(id).min(1).max(1000),
+  // SPEC §4: empty, duplicate or non-string ids are 400 validation_error.
+  ticket_ids: z
+    .array(id)
+    .min(1)
+    .max(1000)
+    .refine(
+      (ids) => new Set(ids.map((i) => i.toLowerCase())).size === ids.length,
+      "duplicate ticket ids",
+    ),
 });
 
 // ---- check-in (R124)

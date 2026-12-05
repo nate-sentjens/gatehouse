@@ -7,8 +7,29 @@ export type Pool = pg.Pool;
 export type Queryable = pg.Pool | pg.PoolClient;
 export type Tx = pg.PoolClient;
 
-export function createPool(connectionString: string): Pool {
-  return new pg.Pool({ connectionString, max: 20, idleTimeoutMillis: 30_000 });
+export interface PoolLimits {
+  /** Most connections the app opens (default 20). */
+  max?: number;
+  /** How long a request waits for a free connection before 503 (default 3 s). */
+  waitMs?: number;
+  /** Server-side cap on one statement, lock waits included (default 10 s). */
+  statementTimeoutMs?: number;
+}
+
+/**
+ * Overload behaviour (R154, D21): the pool is bounded; a request that can't get
+ * a connection within `waitMs`, or whose statement runs past
+ * `statementTimeoutMs`, fails fast as 503 with Retry-After (http/errors.ts)
+ * instead of queueing without limit.
+ */
+export function createPool(connectionString: string, limits: PoolLimits = {}): Pool {
+  return new pg.Pool({
+    connectionString,
+    max: limits.max ?? 20,
+    connectionTimeoutMillis: limits.waitMs ?? 3000,
+    statement_timeout: limits.statementTimeoutMs ?? 10_000,
+    idleTimeoutMillis: 30_000,
+  });
 }
 
 /** Postgres errors worth retrying the whole transaction for. */

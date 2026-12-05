@@ -81,14 +81,23 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   order, then release past-due holds on them (`FOR UPDATE SKIP LOCKED` on the
   orders), then check the counters. A sweeper expires the rest every second
   (D8, D17).
-- **Idempotent order creation (R84–R87).** The key row is inserted in the
-  order's transaction. A concurrent duplicate waits on the primary key, then
-  replays the stored 201 or, if the first request rolled back, proceeds.
+- **Idempotent order creation and refunds (R84–R87, R110).** The key row is
+  inserted in the work's transaction (`src/lib/idempotency.ts`). A concurrent
+  duplicate waits on the primary key, then replays the stored 201 or, if the
+  first request rolled back, proceeds.
+- **Lock, then clock (R95).** `now()` is the transaction's start time, so
+  expiry and sales-window checks made after waiting on a lock read
+  `clock_timestamp()` after the lock instead (D22). A pay that waited past
+  `expires_at` gets 409, never a charge.
+- **Refunds (R104–R111).** A refund locks the order, then its tickets, then
+  their ticket types (D17 order) in one transaction. Duplicate refunds of a
+  ticket serialise on the order row; refund vs check-in serialises on the
+  ticket row, so a ticket is never both void and checked in (D23).
+- **Overload (R154).** The DB pool is bounded and statements time out; a
+  request that can't get a connection in time gets 503 with `Retry-After`
+  rather than hanging (D21).
 - **Exactly once.** Unique keys give exactly-once behaviour for payment ledger
   entries, refunded tickets, waitlist membership and webhook deliveries.
-- **Idempotency.** The key row is inserted in the same transaction as the work.
-  A concurrent duplicate blocks on the primary key, then either replays the
-  committed response or proceeds if the first transaction rolled back.
 - **One account per email (R34).** A unique index on `lower(email)` settles
   concurrent registrations. The loser's `23505` becomes 409 `email_taken`.
 - **Login lockout (R37).** A per-email `pg_advisory_xact_lock` serialises the

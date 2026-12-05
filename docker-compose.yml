@@ -27,6 +27,10 @@ services:
       ORDER_HOLD_SECONDS: ${ORDER_HOLD_SECONDS:-600}
       WEBHOOK_RETRY_BASE_SECONDS: ${WEBHOOK_RETRY_BASE_SECONDS:-2}
       WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+      # Overload (D21): bounded pool; past these limits requests get 503 + Retry-After.
+      DB_POOL_MAX: ${DB_POOL_MAX:-20}
+      DB_POOL_WAIT_MS: ${DB_POOL_WAIT_MS:-3000}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-10000}
     ports:
       - "8080:8080"
     # Lets the app reach services on the host (e.g. webhook receivers in tests).
