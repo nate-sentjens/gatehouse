@@ -45,8 +45,14 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 ## D8. Order lifecycle (R80, R81, R88–R96)
 
-- **Decision:** A pending order returns `tickets: []`. Tickets are issued on payment, or immediately for free orders. Expiry is applied lazily on every read and write, and a background sweeper releases inventory and promotes from the waitlist. `card_last4` is stored only after a successful payment.
-- **Consequence:** Reads never show a `pending` order past `expires_at` as payable.
+- **Decision:** A pending order returns `tickets: []`. Tickets are issued on payment, or straight away for free orders, which are created `paid` with `expires_at: null`. `card_last4` is stored only after a successful payment. Expiry works in three layers:
+  1. **Reads never lock or write.** An order that is `pending` past `expires_at` is shown as `expired`, and `remaining` counts only holds whose order hasn't expired (computed in SQL).
+  2. **Writes release first.** Every inventory write (order creation, a ticket-type quantity PATCH, and later waitlist joins and CSV imports) first expires the past-due pending orders that hold the ticket types it has locked, and returns their units. It uses `FOR UPDATE SKIP LOCKED`, so it never waits on an order that a concurrent pay or cancel is settling (D17 has the lock order). A retry with an already completed key and the same body replays the stored response before the event and ticket-type checks run, so it still succeeds after the event is cancelled (R84).
+  3. **A sweeper runs every second** (`startExpirySweeper`). It expires up to 200 past-due orders per transaction and releases their holds. F9 adds waitlist promotion there.
+
+  Pay and cancel lock the order and return 409 `invalid_order_state` unless it is `pending` with `expires_at > now()` (R95).
+
+- **Consequence:** Expired stock is visible and sellable the moment the hold ends, not up to a second later. The counters in D17 stay exact, because only a transaction holding the order's lock changes its status and its held units together.
 
 ## D9. Event cancellation cascade (R69–R73, R115)
 
@@ -92,8 +98,11 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 ## D17. Inventory counters on ticket types (R67, R68, R82)
 
-- **Decision:** `ticket_types.sold_count` and `held_count` are kept up to date in the same transaction as every change to tickets or orders. A check constraint enforces `sold_count + held_count <= quantity`. Before any code reads or reserves inventory, pending orders past their `expires_at` are released (see D8).
-- **Consequence:** Overselling is impossible even if application code has a bug. `remaining` is computed from the counters, not with a `COUNT(*)`, which keeps reads fast for R154. A `quantity` PATCH that would break the constraint returns 409 `quantity_below_sold`.
+- **Decision:** `ticket_types.sold_count` (non-void tickets) and `held_count` (units in pending orders) change in the same transaction as the tickets or orders they count. A check constraint enforces `sold_count + held_count <= quantity`. `held_count` can briefly include a hold whose order has expired but hasn't been released yet (D8). Therefore:
+  - Writes lock the ticket-type rows (in id order), release expired holds, and only then compare against the counters.
+  - Reads compute `remaining = quantity − sold_count − live holds`, where live holds are the units of pending orders with `expires_at > now()`. The query uses the partial index on pending orders, so it touches only open holds.
+- **Lock order:** Every transaction that changes held or sold counts locks all the ticket-type rows it will touch, in id order, before changing any of them. That covers order creation, quantity PATCH, pay, cancel and the sweeper. Order creation and PATCH also lock the other types held by the past-due orders they release (`lockAndReleaseExpiredHolds`). The sweeper picks candidate orders without locks, locks their types, then locks the orders with `SKIP LOCKED`. No transaction holds an order lock while it waits on a ticket type that another transaction holds out of order, so these paths can't deadlock on each other.
+- **Consequence:** Overselling is impossible even if application code has a bug, and no read ever reports an expired hold as taken. A `quantity` PATCH below sold + live held returns 409 `quantity_below_sold`. The handler checks this itself rather than relying on the check constraint.
 
 ## D18. Org authorization and membership changes (R17–R27, R39–R47)
 

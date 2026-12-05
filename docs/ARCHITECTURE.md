@@ -5,8 +5,8 @@
 A single Node.js process (Fastify 5, TypeScript) plus PostgreSQL 18, both
 started by `docker compose up`. The app waits for the DB, applies SQL
 migrations under an advisory lock, and then listens on `:8080`. Background
-work runs in the same process: the order-expiry sweeper (F7) and the webhook
-dispatcher (F11).
+work runs in the same process: the order-expiry sweeper (every second,
+`src/lib/inventory.ts`) and the webhook dispatcher (F11).
 
 | Path                     | Role                                                                                                                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,6 +76,14 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   `ticket_types` inside the order's transaction, such as
   `held_count = held_count + n WHERE sold_count + held_count + n <= quantity`.
   The check constraint is the backstop.
+- **Expired holds (R80, R94).** Reads compute live holds from unexpired
+  pending orders and never write. Inventory writes lock the ticket types in id
+  order, then release past-due holds on them (`FOR UPDATE SKIP LOCKED` on the
+  orders), then check the counters. A sweeper expires the rest every second
+  (D8, D17).
+- **Idempotent order creation (R84–R87).** The key row is inserted in the
+  order's transaction. A concurrent duplicate waits on the primary key, then
+  replays the stored 201 or, if the first request rolled back, proceeds.
 - **Exactly once.** Unique keys give exactly-once behaviour for payment ledger
   entries, refunded tickets, waitlist membership and webhook deliveries.
 - **Idempotency.** The key row is inserted in the same transaction as the work.

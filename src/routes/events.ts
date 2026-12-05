@@ -15,6 +15,7 @@ import {
   type TicketTypeRow,
   ticketTypeView,
 } from "../lib/events.js";
+import { lockAndReleaseExpiredHolds } from "../lib/inventory.js";
 import { isValidTimeZone, resolveLocalTime } from "../lib/localtime.js";
 import { isUuid, requireMember } from "../lib/orgs.js";
 import {
@@ -280,15 +281,19 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       return withTx(pool, async (tx) => {
         const event = await orgEvent(tx, orgId, userId, eventId);
         if (!isUuid(ttId)) throw errors.notFound();
-        // Row lock: order creation updates held_count on this row, so the
-        // quantity check below can't race a concurrent hold (R68).
-        const { rows: found } = await tx.query<TicketTypeRow>(
-          `SELECT ${TICKET_TYPE_COLUMNS} FROM ticket_types t
-            WHERE t.id = $1 AND t.event_id = $2 FOR UPDATE`,
+        const { rows: found } = await tx.query<{ id: string }>(
+          "SELECT id FROM ticket_types WHERE id = $1 AND event_id = $2",
           [ttId, event.id],
         );
-        const tt = found[0];
-        if (!tt) throw errors.notFound();
+        if (!found[0]) throw errors.notFound();
+        // Lock the row (in the global id order, D17) and return expired holds
+        // to stock, so the quantity check can't race a concurrent hold (R68, P1).
+        await lockAndReleaseExpiredHolds(tx, [ttId]);
+        const { rows: fresh } = await tx.query<TicketTypeRow>(
+          `SELECT ${TICKET_TYPE_COLUMNS} FROM ticket_types t WHERE t.id = $1`,
+          [ttId],
+        );
+        const tt = fresh[0]!;
         const body = parseBody(patchTicketTypeBody, req.body);
         const salesStart =
           body.sales_start === undefined ? tt.sales_start : toDate(body.sales_start)!;

@@ -3,6 +3,7 @@ import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Pool } from "./db/pool.js";
+import { startExpirySweeper } from "./lib/inventory.js";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
 
@@ -27,9 +28,12 @@ async function main(): Promise<void> {
   await waitForDb(pool);
   await migrate(pool, MIGRATIONS_DIR, { info: (m) => app.log.info(m) });
   await app.listen({ port: config.port, host: "0.0.0.0" });
+  // R94 (D8): expire unpaid orders past their hold, every second.
+  const stopSweeper = startExpirySweeper(pool, app.log);
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");
+    stopSweeper();
     await app.close();
     await pool.end();
     process.exit(0);

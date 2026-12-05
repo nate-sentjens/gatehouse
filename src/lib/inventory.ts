@@ -1,0 +1,191 @@
+import { type Pool, type Tx, withTx } from "../db/pool.js";
+
+/**
+ * Inventory holds and expiry (R67, R80, R82, R94; D8, D17).
+ *
+ * `ticket_types.held_count` counts units in pending orders, including orders
+ * past `expires_at` that nobody has released yet. So:
+ * - Reads never lock or write. They compute live holds (unexpired pending
+ *   orders) in SQL: `LIVE_HELD_SQL`.
+ * - Every inventory write starts with `lockAndReleaseExpiredHolds`, so the
+ *   counters it checks count only live holds.
+ * - The sweeper (`sweepExpiredOrders`, every second) expires the rest.
+ */
+
+/**
+ * Units of ticket type `t` held by pending orders that haven't expired. It
+ * goes through the partial index on pending orders, so it scans only open holds.
+ */
+export const LIVE_HELD_SQL = `COALESCE((
+  SELECT sum(i.quantity)::int FROM orders o JOIN order_items i ON i.order_id = o.id
+   WHERE o.status = 'pending' AND o.expires_at > now()
+     AND o.event_id = t.event_id AND i.ticket_type_id = t.id), 0)`;
+
+/**
+ * Lock order for inventory (D17): every transaction that changes held or sold
+ * counts locks the ticket-type rows it touches in id order *before* it changes
+ * any of them, and before it waits on any other ticket-type lock. Create,
+ * quantity PATCH, pay, cancel and the sweeper all follow it, so they can't
+ * deadlock on each other.
+ */
+export async function lockTicketTypes(tx: Tx, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx.query("SELECT 1 FROM ticket_types WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE", [
+    ids,
+  ]);
+}
+
+/** Pay and cancel: lock the ticket types of one order, in id order. */
+export async function lockOrderTicketTypes(tx: Tx, orderId: string): Promise<void> {
+  const { rows } = await tx.query<{ id: string }>(
+    "SELECT ticket_type_id AS id FROM order_items WHERE order_id = $1",
+    [orderId],
+  );
+  await lockTicketTypes(
+    tx,
+    rows.map((r) => r.id),
+  );
+}
+
+/**
+ * Mark the given pending, past-expiry orders `expired` and return their units
+ * to `held_count`. The caller must hold the orders' row locks and the row
+ * locks of all their ticket types. Returns the ids that were expired (F9 will
+ * promote the waitlist from these).
+ */
+export async function expireOrders(tx: Tx, orderIds: string[]): Promise<string[]> {
+  if (orderIds.length === 0) return [];
+  const { rows } = await tx.query<{ id: string }>(
+    `UPDATE orders SET status = 'expired'
+      WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= now()
+      RETURNING id`,
+    [orderIds],
+  );
+  const expired = rows.map((r) => r.id);
+  if (expired.length > 0) {
+    await tx.query(
+      `UPDATE ticket_types t SET held_count = t.held_count - x.q
+         FROM (SELECT ticket_type_id, sum(quantity)::int AS q FROM order_items
+                WHERE order_id = ANY($1::uuid[]) GROUP BY ticket_type_id) x
+        WHERE t.id = x.ticket_type_id`,
+      [expired],
+    );
+  }
+  return expired;
+}
+
+/** Ticket types held by the given orders (no locks). */
+async function ticketTypesOf(tx: Tx, orderIds: string[]): Promise<string[]> {
+  if (orderIds.length === 0) return [];
+  const { rows } = await tx.query<{ id: string }>(
+    "SELECT DISTINCT ticket_type_id AS id FROM order_items WHERE order_id = ANY($1::uuid[])",
+    [orderIds],
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * P1: the entry point for an inventory write on `ticketTypeIds`. It locks
+ * those ticket types, plus every other type held by their past-due pending
+ * orders, all in id order. Then it expires those orders and returns their
+ * units, so the caller's counters count only live holds.
+ * - `SKIP LOCKED` on the orders leaves alone an order that a concurrent pay
+ *   or cancel holds. That transaction settles it, and pay refuses an expired
+ *   order before it takes any ticket-type lock.
+ * - An order that expired after the lock set was computed and holds a type
+ *   outside it is left for the sweeper.
+ */
+export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]): Promise<void> {
+  if (ticketTypeIds.length === 0) return;
+  const { rows: due } = await tx.query<{ id: string }>(
+    `SELECT DISTINCT i.order_id AS id FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE i.ticket_type_id = ANY($1::uuid[]) AND o.status = 'pending' AND o.expires_at <= now()`,
+    [ticketTypeIds],
+  );
+  const lockSet = [
+    ...new Set([
+      ...ticketTypeIds,
+      ...(await ticketTypesOf(
+        tx,
+        due.map((r) => r.id),
+      )),
+    ]),
+  ];
+  await lockTicketTypes(tx, lockSet);
+  const { rows } = await tx.query<{ id: string }>(
+    `SELECT o.id FROM orders o
+      WHERE o.status = 'pending' AND o.expires_at <= now()
+        AND EXISTS (SELECT 1 FROM order_items i
+                     WHERE i.order_id = o.id AND i.ticket_type_id = ANY($1::uuid[]))
+        AND NOT EXISTS (SELECT 1 FROM order_items i
+                         WHERE i.order_id = o.id AND NOT (i.ticket_type_id = ANY($2::uuid[])))
+      ORDER BY o.id
+      FOR UPDATE SKIP LOCKED`,
+    [ticketTypeIds, lockSet],
+  );
+  await expireOrders(
+    tx,
+    rows.map((r) => r.id),
+  );
+}
+
+/**
+ * One sweep: expire up to `batch` orders past their hold. It picks the
+ * candidates without locks, locks their ticket types in id order, and only
+ * then locks the orders (`SKIP LOCKED`). So it never holds an order lock while
+ * it waits for a ticket type. Returns how many it expired.
+ */
+export async function sweepExpiredOrders(pool: Pool, batch = 200): Promise<number> {
+  return withTx(pool, async (tx) => {
+    const { rows: candidates } = await tx.query<{ id: string }>(
+      `SELECT id FROM orders WHERE status = 'pending' AND expires_at <= now()
+        ORDER BY expires_at LIMIT $1`,
+      [batch],
+    );
+    if (candidates.length === 0) return 0;
+    const ids = candidates.map((r) => r.id);
+    await lockTicketTypes(tx, await ticketTypesOf(tx, ids));
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id FROM orders WHERE id = ANY($1::uuid[]) AND status = 'pending' AND expires_at <= now()
+        ORDER BY id FOR UPDATE SKIP LOCKED`,
+      [ids],
+    );
+    const expired = await expireOrders(
+      tx,
+      rows.map((r) => r.id),
+    );
+    return expired.length;
+  });
+}
+
+/** R94: the sweeper runs every second until stopped. Failures are logged and retried next tick. */
+export function startExpirySweeper(
+  pool: Pool,
+  log: { error: (obj: object, msg: string) => void },
+  intervalMs = 1000,
+): () => void {
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    sweepExpiredOrders(pool)
+      .catch((err: unknown) => log.error({ err }, "expiry sweep failed"))
+      .finally(() => {
+        running = false;
+      });
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/** R66, R79 (SPEC §4 "Sales window boundaries"): open iff started, not ended, and the event hasn't started. */
+export function salesOpen(
+  now: Date,
+  salesStart: Date | null,
+  salesEnd: Date | null,
+  eventStartsAt: Date,
+): boolean {
+  if (salesStart && now < salesStart) return false;
+  if (salesEnd && now >= salesEnd) return false;
+  return now < eventStartsAt;
+}

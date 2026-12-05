@@ -1,5 +1,6 @@
 import type { Queryable } from "../db/pool.js";
 import { errors } from "../http/errors.js";
+import { LIVE_HELD_SQL } from "./inventory.js";
 import { isUuid } from "./orgs.js";
 import { isoMillis, isoSeconds } from "./time.js";
 
@@ -53,6 +54,8 @@ export interface TicketTypeRow {
   sales_end: Date | null;
   sold_count: number;
   held_count: number;
+  /** Live holds (unexpired pending orders); set by read queries, see `TICKET_TYPE_READ_COLUMNS`. */
+  held_live?: number;
   created_at: Date;
 }
 
@@ -60,7 +63,17 @@ export const TICKET_TYPE_COLUMNS =
   "t.id, t.event_id, t.name, t.price_cents, t.quantity, t.max_per_order, t.sales_start, " +
   "t.sales_end, t.sold_count, t.held_count, t.created_at";
 
-/** `ticket_type` shape (SPEC §2.6). R67: remaining = quantity − sold − held. */
+/**
+ * For reads (P1, D17): adds `held_live`, computed from unexpired pending
+ * orders, so `remaining` never counts an expired hold that hasn't been
+ * released yet. Reads never lock or write.
+ */
+export const TICKET_TYPE_READ_COLUMNS = `${TICKET_TYPE_COLUMNS}, ${LIVE_HELD_SQL} AS held_live`;
+
+/**
+ * `ticket_type` shape (SPEC §2.6). R67: remaining = quantity − sold − held.
+ * Write paths release expired holds first, so their `held_count` is live.
+ */
 export function ticketTypeView(row: TicketTypeRow) {
   return {
     id: row.id,
@@ -71,7 +84,7 @@ export function ticketTypeView(row: TicketTypeRow) {
     max_per_order: row.max_per_order,
     sales_start: isoSeconds(row.sales_start),
     sales_end: isoSeconds(row.sales_end),
-    remaining: Math.max(0, row.quantity - row.sold_count - row.held_count),
+    remaining: Math.max(0, row.quantity - row.sold_count - (row.held_live ?? row.held_count)),
     created_at: isoMillis(row.created_at),
   };
 }
@@ -101,7 +114,7 @@ export async function loadOrgEvent(
 /** All ticket types of an event, oldest first. */
 export async function listTicketTypes(db: Queryable, eventId: string): Promise<TicketTypeRow[]> {
   const { rows } = await db.query<TicketTypeRow>(
-    `SELECT ${TICKET_TYPE_COLUMNS} FROM ticket_types t WHERE t.event_id = $1 ORDER BY t.seq`,
+    `SELECT ${TICKET_TYPE_READ_COLUMNS} FROM ticket_types t WHERE t.event_id = $1 ORDER BY t.seq`,
     [eventId],
   );
   return rows;

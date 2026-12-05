@@ -100,7 +100,9 @@ export const createOrderBody = z.strictObject({
     .min(1)
     .max(100),
 });
-export const payBody = z.strictObject({ card_number: z.string().max(64) });
+// R90: any string other than the two test cards is 400 invalid_card (not
+// validation_error), so no length cap here; the 1 MB body limit bounds it.
+export const payBody = z.strictObject({ card_number: z.string() });
 
 // ---- refunds (R104)
 export const refundBody = z.strictObject({

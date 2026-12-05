@@ -382,7 +382,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Which responses are stored for replay | Only successful (2xx) responses; replay returns the stored status and body verbatim even if the order has since changed | "original response"; "failed doesn't use up its key" |
 | Concurrent same-key requests | Serialised on (user, key); the loser waits and replays the winner's response | "exactly one order" |
 | Idempotency retention | 24 h minimum (we keep 48 h) | "at least 24 hours" |
-| `card_number` type | Non-string → 400 `validation_error`; string other than the two test cards → 400 `invalid_card` | Type vs value |
+| `card_number` type | Non-string → 400 `validation_error`; any string other than the two test cards (any length) → 400 `invalid_card` | Type vs value |
 | Pay with invalid card on an expired order | 400 `invalid_card` (400 precedes 409) | Precedence rule |
 | `card_last4` | Stored on successful payment only; `null` otherwise | Never store full number |
 | Expiry mechanism | Lazy (every read/write treats `pending` past `expires_at` as expired and transitions it) plus a background sweeper (≤ 1 s cadence) that releases inventory and promotes waitlist | Correct reads, timely release |
