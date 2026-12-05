@@ -169,7 +169,7 @@ See `HARNESS.md`.
 | F18 Team-scoped event access and event team_id (delta-1)                       | R172–R182                  | 11             | passing (`415e30d`) |
 | F19 Team lead powers                                                           | R183–R186                  | 7              | passing (`b1f1377`) |
 | F20 Fees, tax and price breakdown; refund, cancel and ledger amounts (delta-2) | R203–R205, R207–R216       | 7              | passing (`f86f290`) |
-| F21 Promo codes                                                                | R188–R202, R206, R244–R245 | 14             | passing (`8381364`) |
+| F21 Promo codes                                                                | R188–R202, R206, R244–R245 | 18             | passing (`8381364`) |
 | F22 Reserved seats                                                             | R217–R230                  | 10             | not yet             |
 | F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | not yet             |
 

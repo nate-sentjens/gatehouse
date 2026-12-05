@@ -1092,7 +1092,11 @@
       "commerce.test.ts > R244: staff in teams get 404 on promo routes of events they don't cover",
       "commerce.test.ts > R224 R245: if any seat is taken, the order gets 409 seat_unavailable and holds nothing",
       "commerce.test.ts > R236 R245: the fourth transfer returns 409 transfer_limit_reached",
-      "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
+      "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees",
+      "commerce.test.ts > R202 R199: a waitlist promotion is priced without a code and doesn't redeem",
+      "commerce.test.ts > R188 R190 R54: promo create and PATCH on a cancelled event return 409 event_cancelled; the list still works",
+      "commerce.test.ts > R205 R206: tax is computed on the discounted price plus the fee",
+      "commerce.test.ts > R194 R190: a code works inside its window; PATCH ends_at at or before starts_at is 400"
     ],
     "passes": true,
     "evidence": {
@@ -1108,7 +1112,11 @@
         "commerce.test.ts > R200: one user sending 10 orders with the same code at once gets exactly one",
         "commerce.test.ts > R201: the code is part of the idempotency body; a replay doesn't redeem again",
         "commerce.test.ts > R244: staff in teams get 404 on promo routes of events they don't cover",
-        "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
+        "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees",
+        "commerce.test.ts > R202 R199: a waitlist promotion is priced without a code and doesn't redeem",
+        "commerce.test.ts > R188 R190 R54: promo create and PATCH on a cancelled event return 409 event_cancelled; the list still works",
+        "commerce.test.ts > R205 R206: tax is computed on the discounted price plus the fee",
+        "commerce.test.ts > R194 R190: a code works inside its window; PATCH ends_at at or before starts_at is 400"
       ],
       "check": "check.sh --full green (236 contract tests)",
       "commit": "8381364",

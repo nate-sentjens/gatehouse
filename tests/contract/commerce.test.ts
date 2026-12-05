@@ -439,6 +439,64 @@ describe("F21 promo codes", () => {
     expectError(await patch(`${promoPath(org.id, hidden.id)}/${p.id}`, { active: false }, member.token), 404, "not_found");
     expectStatus(await post(promoPath(org.id, mine.id), body, member.token), 201);
   });
+
+  // delta-2: R202 a promotion from the waitlist never uses a code (F21 spec-reviewer gap).
+  it("R202 R199: a waitlist promotion is priced without a code and doesn't redeem", async () => {
+    const s = await shop({ price_cents: 1000, quantity: 1 });
+    const p = await newPromo(s.org.id, s.event.id, s.owner.token, { discount_type: "percent", discount_value: 50 });
+    const holder = await newUser();
+    const held = await order(s.event.id, holder.token, { items: [{ ticket_type_id: s.tt.id, quantity: 1 }], promo_code: p.code });
+    expectStatus(held, 201);
+    expect(held.body.order).toMatchObject({ promo_code: p.code, discount_cents: 500 });
+    const waiter = await newUser();
+    expectStatus(await post(`/api/events/${s.event.id}/ticket-types/${s.tt.id}/waitlist`, undefined, waiter.token), 201);
+    expectStatus(await post(`/api/orders/${held.body.order.id}/cancel`, undefined, holder.token), 200);
+    let promoted: any;
+    await poll(async () => {
+      promoted = (await get("/api/me/orders", waiter.token)).body.items?.[0];
+      return promoted !== undefined;
+    }, 5000);
+    expect(promoted).toMatchObject({ status: "pending", promo_code: null, discount_cents: 0, total_cents: 1000 });
+    expect((await promoById(s.org.id, s.event.id, s.owner.token, p.id)).redemptions).toBe(0);
+  });
+
+  // delta-2: R188 R190 promo create and PATCH on a cancelled event (F21 spec-reviewer gap).
+  it("R188 R190 R54: promo create and PATCH on a cancelled event return 409 event_cancelled; the list still works", async () => {
+    const s = await shop();
+    const p = await newPromo(s.org.id, s.event.id, s.owner.token);
+    expectStatus(await post(`/api/orgs/${s.org.id}/events/${s.event.id}/cancel`, undefined, s.owner.token), 200);
+    const path = promoPath(s.org.id, s.event.id);
+    expectError(await post(path, { code: "LATE-1", discount_type: "amount", discount_value: 100 }, s.owner.token), 409, "event_cancelled");
+    expectError(await patch(`${path}/${p.id}`, { active: false }, s.owner.token), 409, "event_cancelled");
+    expectStatus(await get(path, s.owner.token), 200);
+  });
+
+  // delta-2: R205 R206 tax is charged on the discounted price plus the fee (F21 spec-reviewer gap).
+  it("R205 R206: tax is computed on the discounted price plus the fee", async () => {
+    const s = await shop({ price_cents: 1000, fee_cents: 100 }, 1300);
+    const p = await newPromo(s.org.id, s.event.id, s.owner.token, { discount_type: "percent", discount_value: 25 });
+    const buyer = await newUser();
+    const res = await order(s.event.id, buyer.token, { items: [{ ticket_type_id: s.tt.id, quantity: 2 }], promo_code: p.code });
+    expectStatus(res, 201);
+    // Per ticket: 1000 − 250 = 750; tax (750 + 100) × 13% = 110.5 → 111; total 961.
+    expect(res.body.order).toMatchObject({ subtotal_cents: 2000, discount_cents: 500, fees_cents: 200, tax_cents: 222, total_cents: 1922 });
+    const paid = await pay(res.body.order.id, buyer.token);
+    expectStatus(paid, 200);
+    expect(paid.body.tickets[0]).toMatchObject({ price_paid_cents: 750, fee_cents: 100, tax_cents: 111 });
+  });
+
+  // delta-2: R194 a window that has started and not ended works; PATCH keeps ends_at after starts_at (F21 spec-reviewer gap).
+  it("R194 R190: a code works inside its window; PATCH ends_at at or before starts_at is 400", async () => {
+    const s = await shop();
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const p = await newPromo(s.org.id, s.event.id, s.owner.token, { starts_at: startsAt, ends_at: new Date(Date.now() + 3_600_000).toISOString() });
+    const buyer = await newUser();
+    expectStatus(await order(s.event.id, buyer.token, { items: [{ ticket_type_id: s.tt.id, quantity: 1 }], promo_code: p.code }), 201);
+    const one = `${promoPath(s.org.id, s.event.id)}/${p.id}`;
+    expectError(await patch(one, { ends_at: startsAt }, s.owner.token), 400, "validation_error");
+    expectError(await patch(one, { ends_at: new Date(Date.now() - 120_000).toISOString() }, s.owner.token), 400, "validation_error");
+    expectStatus(await patch(one, { ends_at: null }, s.owner.token), 200);
+  });
 });
 
 // ------------------------------------------------------------------ F22
