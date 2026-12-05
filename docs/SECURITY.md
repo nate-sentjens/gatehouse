@@ -30,7 +30,7 @@ decisions it cites are in `DECISIONS.md` (D-numbers). Requirement ids
 | Concurrency      | Inventory, seats and promo caps are enforced by row locks in one global order plus DB constraints (no oversell, one redemption per user, unique seat holds); idempotency keys are per user and bound to a body fingerprint           | D6, D7, D17, D33, D35                            |
 | Ticket codes     | Codes are shown only to the current holder and org staff; a transfer issues a new code; webhook payloads never carry codes                                                                                                           | D36, D40                                         |
 | Webhooks (SSRF)  | http(s) only; literal or resolved private, loopback, link-local, CGNAT, metadata and IPv6 equivalents blocked at create; at delivery the address is resolved, checked and pinned per attempt, no redirects, 5 s timeout; per-org cap | D11; `src/lib/ssrf.ts`                           |
-| Covers           | Content sniffed from magic bytes (PNG and JPEG only), stored with that type, served with `nosniff`                                                                                                                                      | `src/lib/images.ts`, `src/routes/covers.ts`      |
+| Covers           | Content sniffed from magic bytes (PNG and JPEG only), stored with that type, served with `nosniff`                                                                                                                                   | `src/lib/images.ts`, `src/routes/covers.ts`      |
 | Secrets          | No secrets in the repo (gitleaks in `scripts/security.sh`); credentials, tokens and `Idempotency-Key` redacted from logs                                                                                                             | R155, R156                                       |
 
 ## Earlier review passes
@@ -38,15 +38,15 @@ decisions it cites are in `DECISIONS.md` (D-numbers). Requirement ids
 The `security-reviewer` subagent ran on the last few commits every two or three
 slices. Its fixes:
 
-| Pass            | Fixed                                                                                                                                        |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| After F8        | Order unit cap, refund access checked before replay, pruning of old keys and sessions (D24)                                                  |
-| Teams (F17–F19) | Refund and event-create access re-checked under the org lock (`84cc5d2`)                                                                     |
-| Webhooks (F11)  | Per-org cap, c-ares DNS, IPv6 ranges, creator checks (`06d1cd1`)                                                                             |
-| F12/F9/F21      | Cancel vs pay: pay and refund lock the event first, the cascade refunds late-paid orders; promotion skips a left entry (`6cebc02`, D38, D39) |
-| F23, F10, F1    | Holder-name probe after transfer, NUL in JSON, cover upload lock, multipart and deep-JSON 500s (`73d30df`, `b0df930`)                        |
-| F13             | CSV export streamed, import size and row limits enforced early, import access re-checked (`ea4680b`)                                         |
-| F22             | No high findings; two lows accepted (README, Known limitations)                                                                              |
+| Pass            | Fixed                                                                                                                                                                                                      |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| After F8        | Order unit cap, refund access checked before replay, pruning of old keys and sessions (D24)                                                                                                                |
+| Teams (F17–F19) | Refund and event-create access re-checked under the org lock (`84cc5d2`)                                                                                                                                   |
+| Webhooks (F11)  | Per-org cap, c-ares DNS, IPv6 ranges, creator checks (`06d1cd1`)                                                                                                                                           |
+| F12/F9/F21      | Cancel vs pay: pay and refund lock the event first, the cascade refunds late-paid orders; promotion skips a left entry (`6cebc02`, D38, D39)                                                               |
+| F23, F10, F1    | Holder-name probe after transfer, NUL in JSON, cover upload lock, multipart and deep-JSON 500s (`73d30df`, `b0df930`)                                                                                      |
+| F13             | CSV export streamed, import size and row limits enforced early, import access re-checked (`ea4680b`)                                                                                                       |
+| F22             | No high findings. Two lows: seat labels looked up before `max_per_order` (fixed in `d691246`: count limits first); the seat map vs ordering gap while an expired hold's order is locked (accepted, README) |
 
 ## Red team (2026-12-05)
 
@@ -88,11 +88,11 @@ supervisor session.
 
 **Results**
 
-| Finding | Severity | Outcome |
-| --- | --- | --- |
-| Critical or high | – | None found |
-| `GET /api/me/tickets` never returned `code`, even to the holder: the page mapper passed the array index to `ticketView` as its options. A functional bug, not a leak: holders could still read the code from `GET /api/tickets/{id}` | MED | Fixed in `48e513e`: the route passes no options, and `ticketView` hides the code only for an explicit `code: false`. Unit test added |
-| Webhook URL `http://metadata.google.internal./` (trailing dot) is accepted at registration; SPEC lists the name as blocked | LOW | Accepted (README, Known limitations): outside GCP the name doesn't resolve; on GCP it resolves to 169.254.169.254, which the delivery-time address check blocks. Fix: strip trailing dots before the name check in `src/lib/ssrf.ts` |
-| Documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) are not blocked; SPEC says "reserved" | LOW | Accepted (README, Known limitations): not routable, so nothing to reach. Fix: add them to the blocklists |
-| Webhook delivery errors are stored with Node's raw text (`webhook_attempts.error`) | Note | Accepted: no API response returns it (checked in round 2). Storing a fixed code instead would also keep it out of database dumps |
-| A promo `amount` above 100,000,000 cents gets 400; SPEC sets no maximum | LOW | Accepted: same cap as `price_cents` (R65), so a discount above the largest possible price is meaningless. Recorded in README, Known limitations |
+| Finding                                                                                                                                                                                                                              | Severity | Outcome                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Critical or high                                                                                                                                                                                                                     | –        | None found                                                                                                                                                           |
+| `GET /api/me/tickets` never returned `code`, even to the holder: the page mapper passed the array index to `ticketView` as its options. A functional bug, not a leak: holders could still read the code from `GET /api/tickets/{id}` | MED      | Fixed in `48e513e`: the route passes no options, and `ticketView` hides the code only for an explicit `code: false`. Unit test added                                 |
+| Webhook URL `http://metadata.google.internal./` (trailing dot) is accepted at registration; SPEC lists the name as blocked                                                                                                           | LOW      | Fixed in `d691246`: trailing dots are stripped from the host (and from `WEBHOOK_ALLOWED_HOSTS`) before every name check, so `localhost.` is rejected too. Unit tests |
+| Documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32) are not blocked; SPEC says "reserved"                                                                                                            | LOW      | Fixed in `d691246`: added to the blocklists. Unit tests                                                                                                              |
+| Webhook delivery errors are stored with Node's raw text (`webhook_attempts.error`)                                                                                                                                                   | Note     | Accepted: no API response returns it (checked in round 2). Storing a fixed code instead would also keep it out of database dumps                                     |
+| A promo `amount` above 100,000,000 cents gets 400; SPEC only says "at least 1"                                                                                                                                                       | LOW      | Fixed in `d691246`: the cap is now 2,147,483,647 (the column limit)                                                                                                  |
