@@ -237,8 +237,36 @@
       "events.test.ts > R62: GET /api/events/{id} \u2192 {event, ticket_types} for a published event, no auth",
       "events.test.ts > R62: draft, cancelled and unknown events \u2192 404 on public routes"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "event-cancel.test.ts > R28: there is no way to delete an event",
+        "events.test.ts > R28: there is no route to delete an event",
+        "events.test.ts > R48: owner creates an event \u2192 201 {event} with status draft and every spec field",
+        "events.test.ts > R48: validation \u2014 missing, wrong type, too long, unknown field \u2192 400 validation_error",
+        "events.test.ts > R49: member lists org events of every status, oldest first",
+        "events.test.ts > R50: member gets {event, ticket_types} for any status",
+        "events.test.ts > R50: unknown event id \u2192 404 not_found",
+        "events.test.ts > R51/R57: PATCH timezone keeps local times and recomputes UTC",
+        "events.test.ts > R51: PATCH changes only the fields sent",
+        "events.test.ts > R51: PATCH validation \u2192 400; outsider \u2192 404",
+        "events.test.ts > R52: publish without ticket types \u2192 409 no_ticket_types",
+        "events.test.ts > R54: editing, publishing, cancelling a cancelled event, or adding/editing its ticket types \u2192 409 event_cancelled",
+        "events.test.ts > R55: unknown time zone \u2192 400 validation_error",
+        "events.test.ts > R56: local times must have no offset; malformed local times \u2192 400 validation_error",
+        "events.test.ts > R58: a local time skipped by the DST jump \u2192 400 invalid_local_time",
+        "events.test.ts > R59: an ambiguous local time (DST fall back) resolves to the earlier occurrence",
+        "events.test.ts > R60: PATCH that puts ends_at before starts_at \u2192 400",
+        "events.test.ts > R60: ends_at must be after starts_at \u2192 400",
+        "events.test.ts > R61: ?org= limits to one org; unknown slug \u2192 empty list",
+        "events.test.ts > R61: GET /api/events lists only published events, no auth needed",
+        "events.test.ts > R61: cancelled events drop out of the public list",
+        "events.test.ts > R62: GET /api/events/{id} \u2192 {event, ticket_types} for a published event, no auth",
+        "events.test.ts > R62: draft, cancelled and unknown events \u2192 404 on public routes"
+      ],
+      "check": "check.sh --full green",
+      "commit": "19a8f50"
+    }
   },
   {
     "id": "F5",

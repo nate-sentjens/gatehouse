@@ -85,7 +85,7 @@ See `HARNESS.md`.
 | F1 Runtime contract                                          | R1–R16, R157      | 34             | not yet             |
 | F2 Register, log in, log out, tokens, login rate limit       | R29–R38           | 17             | passing (`d5cd312`) |
 | F3 Orgs, members and roles                                   | R17, R39–R47      | 20             | passing (`45f14a8`) |
-| F4 Events                                                    | R28, R48–R62      | 30             | not yet             |
+| F4 Events                                                    | R28, R48–R62      | 30             | passing (`19a8f50`) |
 | F5 Ticket types and remaining inventory                      | R63–R68           | 16             | not yet             |
 | F6 Orders                                                    | R74–R87, R98–R103 | 33             | not yet             |
 | F7 Mock payments, expiry and order cancellation              | R88–R96           | 15             | not yet             |
@@ -99,7 +99,7 @@ See `HARNESS.md`.
 | F15 Non-functional                                           | R154–R156, R158   | 8              | not yet             |
 | F16 Permission matrix across org routes (slice after F4-F13) | R18–R27           | 29             | not yet             |
 
-Passing: 2 of 16 features. Generated from
+Passing: 3 of 16 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
