@@ -174,6 +174,35 @@ export async function orderWithTickets(db: Queryable, order: OrderRow, holderEma
   };
 }
 
+/**
+ * R99, R241: `order` objects, each with its `tickets` (one batched ticket
+ * query for the page). Codes of tickets someone other than `holderEmail` now
+ * holds are left out; no staff check here (D40: staff use the org routes).
+ */
+export async function orderViewsWithTickets(db: Queryable, rows: OrderRow[], holderEmail: string) {
+  const ids = rows.map((r) => r.id);
+  const items = await itemsByOrder(db, ids);
+  const byOrder = new Map<string, TicketRow[]>();
+  if (ids.length > 0) {
+    const { rows: tickets } = await db.query<TicketRow>(
+      `SELECT ${TICKET_COLUMNS} FROM tickets k WHERE k.order_id = ANY($1::uuid[]) ORDER BY k.seq`,
+      [ids],
+    );
+    for (const t of tickets) {
+      const list = byOrder.get(t.order_id!) ?? [];
+      list.push(t);
+      byOrder.set(t.order_id!, list);
+    }
+  }
+  const mine = holderEmail.toLowerCase();
+  return rows.map((r) => ({
+    ...orderView(r, items.get(r.id) ?? []),
+    tickets: (byOrder.get(r.id) ?? []).map((t) =>
+      ticketView(t, { code: t.holder_email.toLowerCase() === mine }),
+    ),
+  }));
+}
+
 /** R241: an org owner/staff member who can see this order's event sees every code. */
 export async function seesAllCodes(db: Queryable, order: OrderRow, userId: string) {
   const scope = await memberScope(db, order.org_id, userId);

@@ -155,7 +155,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 - `POST /api/orders/{orderId}/cancel` (buyer) → `200 {order}`. It releases the hold immediately. 403 and 404 work as for pay. A non-pending or expired order → 409 `invalid_order_state`.
 - `GET /api/orders/{orderId}` (buyer, or owner or staff of the event's org who can see the event) → `200 {order, tickets}`. Anyone else → 404.
-- `GET /api/me/orders`, `GET /api/me/tickets` (tickets whose `holder_email` matches the caller's email, ignoring case), and `GET /api/orgs/{orgId}/orders` (owner or staff; only orders of events the caller can see) → `200 {items, next_cursor}`, oldest first.
+- `GET /api/me/orders`, `GET /api/me/tickets` (tickets whose `holder_email` matches the caller's email, ignoring case), and `GET /api/orgs/{orgId}/orders` (owner or staff; only orders of events the caller can see) → `200 {items, next_cursor}`, oldest first. Each `GET /api/me/orders` item is an `order` plus `tickets` (every ticket of the order; `code` left out for tickets someone else now holds, R241, D40). `GET /api/orgs/{orgId}/orders` items are plain `order` objects.
 - Ticket `code` is 32 random bytes in base64url. `holder_email` and `holder_name` are the buyer's.
 
 ## Refunds (F8: R104–R111)

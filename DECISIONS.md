@@ -251,3 +251,8 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 - **Security review:** a waitlist leave can delete the entry promotion picked; promotion then retries the next entry while any remain, so the unit doesn't go on public sale (R123).
 - **Consequence:** no separate promotion worker; promotions are exactly as durable as the release that caused them. `issueTickets` moved to `src/lib/orders.ts` so promotion can reuse it.
 
+## D40. Tickets on `GET /api/me/orders` (R99, R241; supervisor review #20)
+
+- **Context:** Addendum B says `GET /api/me/orders` "still show[s] the buyer every ticket of their order, but without `code` for tickets someone else now holds", but the original R99 list returned plain orders.
+- **Decision:** each item is the `order` plus a `tickets` array (same ticket view as `GET /api/orders/{id}`), loaded with one batched query for the page (`order_id = ANY(...)`). `code` is shown only where `lower(holder_email)` equals the caller's email. No per-order staff check: `/me/orders` always hides codes of tickets someone else holds, even for an org owner or staff member who is also the buyer; staff use the org routes. `GET /api/orgs/{orgId}/orders` is unchanged (plain orders; not named by Addendum B and part of the load-tested set).
+- **Consequence:** one extra query per page; existing fields unchanged.

@@ -26,6 +26,7 @@ import {
   orderViews,
   orderWithTickets,
   seesAllCodes,
+  orderViewsWithTickets,
   TICKET_COLUMNS,
   type TicketRow,
   ticketView,
@@ -226,7 +227,12 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         WHERE o.user_id = $1 AND o.seq > $2 ORDER BY o.seq LIMIT $3`,
       [me.userId, page.afterSeq, page.limit + 1],
     );
-    return pageOfOrders(pool, rows, page, scope, config.cursorSecret);
+    // R99, R241: each order with its tickets; codes only for tickets the buyer still holds.
+    const shaped = toPage(rows, page, scope, config.cursorSecret, (r) => r);
+    return {
+      items: await orderViewsWithTickets(pool, shaped.items, me.email),
+      next_cursor: shaped.next_cursor,
+    };
   });
 
   // R100, R103: tickets held under the caller's email, compared case-insensitively.

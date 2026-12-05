@@ -2159,9 +2159,9 @@ paths:
       - Orders
       summary: List my orders
       description: |-
-        Any authenticated user: their own orders, oldest first.
+        Any authenticated user: their own orders, oldest first. Each item is an `order` plus its `tickets`. `code` is left out for tickets someone else now holds (their `holder_email` is shown); there's no staff exception here (D40).
 
-        Spec: R99.
+        Spec: R99, R241.
       security:
       - bearerAuth: []
       parameters:
@@ -2180,7 +2180,16 @@ paths:
                     items:
                       type: array
                       items:
-                        $ref: '#/components/schemas/Order'
+                        allOf:
+                        - $ref: '#/components/schemas/Order'
+                        - type: object
+                          required:
+                          - tickets
+                          properties:
+                            tickets:
+                              type: array
+                              items:
+                                $ref: '#/components/schemas/Ticket'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
