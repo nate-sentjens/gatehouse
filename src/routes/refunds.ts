@@ -27,6 +27,7 @@ import { refundedAmount } from "../lib/pricing.js";
 import { isoMillis } from "../lib/time.js";
 import { emitOrderEvent } from "../lib/webhooks.js";
 import { refundBody } from "../schemas/index.js";
+import { promoteWaitlist } from "../lib/waitlist.js";
 
 interface LedgerRow {
   id: string;
@@ -246,7 +247,7 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
       WHERE id = ANY($1::uuid[])`,
     [ids],
   );
-  // R107: refunded units go back on sale. F9 offers them to the waitlist first (R97).
+  // R107: refunded units go back on sale, to the waitlist first (R97, R120).
   await tx.query(
     `UPDATE ticket_types t SET sold_count = t.sold_count - x.n
        FROM (SELECT ticket_type_id, count(*)::int AS n FROM tickets
@@ -254,6 +255,7 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
       WHERE t.id = x.ticket_type_id`,
     [ids],
   );
+  await promoteWaitlist(tx, [...new Set(picked.map((t) => t.ticket_type_id))]);
   const { rows: refunds } = await tx.query<{ id: string; created_at: Date }>(
     `INSERT INTO refunds (order_id, org_id, amount_cents) VALUES ($1, $2, $3)
      RETURNING id, created_at`,

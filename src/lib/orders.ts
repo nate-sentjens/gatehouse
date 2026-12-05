@@ -1,8 +1,9 @@
-import type { Queryable } from "../db/pool.js";
+import type { Queryable, Tx } from "../db/pool.js";
 import { errors } from "../http/errors.js";
 import { canSeeEventId, memberScope } from "./access.js";
 import { orderTotals, type UnitPrice } from "./pricing.js";
 import { isoMillis } from "./time.js";
+import { generateTicketCode } from "./tokens.js";
 
 export type OrderStatus =
   "pending" | "paid" | "cancelled" | "expired" | "partially_refunded" | "refunded";
@@ -189,4 +190,44 @@ export function mergeLines(items: OrderLine[]): OrderLine[] {
   return [...totals.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity }));
+}
+
+/** R93, R102, R103: one ticket per unit, holder = buyer, random code, price snapshot. */
+export async function issueTickets(
+  tx: Tx,
+  orderId: string,
+  me: { email: string; name: string },
+): Promise<void> {
+  const { rows: items } = await tx.query<UnitPrice & { ticket_type_id: string; quantity: number }>(
+    `SELECT i.ticket_type_id, i.quantity, i.unit_price_cents, i.unit_discount_cents,
+            i.unit_fee_cents, i.unit_tax_cents
+       FROM order_items i WHERE i.order_id = $1 ORDER BY i.ticket_type_id`,
+    [orderId],
+  );
+  const ttIds: string[] = [];
+  const paid: number[] = [];
+  const fees: number[] = [];
+  const taxes: number[] = [];
+  const codes: string[] = [];
+  for (const it of items) {
+    for (let n = 0; n < it.quantity; n++) {
+      ttIds.push(it.ticket_type_id);
+      // R205: tickets copy their line's snapshot.
+      paid.push(it.unit_price_cents - it.unit_discount_cents);
+      fees.push(it.unit_fee_cents);
+      taxes.push(it.unit_tax_cents);
+      codes.push(generateTicketCode());
+    }
+  }
+  await tx.query(
+    `INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code,
+                          price_paid_cents, fee_cents, tax_cents)
+     SELECT o.event_id, x.tt, o.id, $2, $3, x.code, x.paid, x.fee, x.tax
+       FROM orders o,
+            unnest($4::uuid[], $5::text[], $6::int[], $7::int[], $8::int[])
+              WITH ORDINALITY AS x(tt, code, paid, fee, tax, n)
+      WHERE o.id = $1
+      ORDER BY x.n`,
+    [orderId, me.email, me.name, ttIds, codes, paid, fees, taxes],
+  );
 }

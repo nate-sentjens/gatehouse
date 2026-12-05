@@ -1,4 +1,5 @@
 import { type Pool, type Tx, withTx } from "../db/pool.js";
+import { promoteWaitlist } from "./waitlist.js";
 
 /**
  * Inventory holds and expiry (R67, R80, R82, R94; D8, D17).
@@ -70,6 +71,8 @@ export async function expireOrders(tx: Tx, orderIds: string[], asOf: Date): Prom
         WHERE t.id = x.ticket_type_id`,
       [expired],
     );
+    // R120, R122: each released unit goes to the waitlist first (F9).
+    await promoteWaitlist(tx, await ticketTypesOf(tx, expired));
   }
   return expired;
 }

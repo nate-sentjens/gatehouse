@@ -6,6 +6,7 @@ import { registerIdParamGuard } from "./http/params.js";
 import { errors, toErrorResponse, RETRY_AFTER_SECONDS } from "./http/errors.js";
 import { UNPARSEABLE_BODY } from "./http/validation.js";
 import { apiRoutes } from "./routes/index.js";
+import { configureWaitlist } from "./lib/waitlist.js";
 
 /** JSON request bodies above this are 413 `payload_too_large`. */
 export const JSON_BODY_LIMIT = 1_048_576;
@@ -37,6 +38,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   });
 
   app.decorate("ctx", ctx);
+  configureWaitlist({ holdSeconds: ctx.config.orderHoldSeconds });
 
   // Body parsing never throws on bad input: handlers report it as 400 after
   // auth and resource checks (R13). Oversized bodies are still 413.

@@ -28,13 +28,14 @@ import {
   TICKET_COLUMNS,
   type TicketRow,
   ticketView,
+  issueTickets,
 } from "../lib/orders.js";
 import { eventScope, visibleEventParams, visibleEventSql } from "../lib/access.js";
 import { isUuid } from "../lib/orgs.js";
 import { priceUnit, type UnitPrice, unitTotal } from "../lib/pricing.js";
-import { generateTicketCode } from "../lib/tokens.js";
 import { emitOrderEvent } from "../lib/webhooks.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
+import { promoteWaitlist } from "../lib/waitlist.js";
 
 /** R89, R90: the mock card processor. */
 export const CARD_OK = "4242424242424242";
@@ -124,6 +125,17 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     }
     return withTx(pool, async (tx) => {
       const locked = await lockPendingOrder(tx, order.id);
+      // F12 (D38): an order the cancel cascade couldn't lock (a waitlist
+      // promotion that committed during it) must not be paid. Read after the
+      // ticket-type locks, which the cascade holds until it commits.
+      await lockOrderTicketTypes(tx, locked.id);
+      const { rows: ev } = await tx.query<{ status: string }>(
+        "SELECT status FROM events WHERE id = $1",
+        [locked.event_id],
+      );
+      if (ev[0]?.status === "cancelled") {
+        throw errors.conflict("invalid_order_state", "This order is not pending");
+      }
       // R89 (D2): 402 only after every 400 and 409 check; the order stays pending.
       if (body.card_number === CARD_DECLINED) throw errors.paymentDeclined();
       const { rows } = await tx.query<OrderRow>(
@@ -158,13 +170,14 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         `UPDATE orders o SET status = 'cancelled' WHERE o.id = $1 RETURNING ${ORDER_COLUMNS}`,
         [locked.id],
       );
-      // Release the hold immediately (R96). F9 will offer it to the waitlist first (R97).
+      // Release the hold immediately (R96), to the waitlist first (R97, R120).
       await lockOrderTicketTypes(tx, locked.id);
       await tx.query(
         `UPDATE ticket_types t SET held_count = t.held_count - i.quantity
            FROM order_items i WHERE i.order_id = $1 AND t.id = i.ticket_type_id`,
         [locked.id],
       );
+      await promoteWaitlist(tx, await orderTicketTypeIds(tx, locked.id));
       const { order: view } = await orderWithTickets(tx, rows[0]!);
       return { order: view };
     });
@@ -398,42 +411,6 @@ async function settleHeldAsSold(tx: Tx, orderId: string): Promise<void> {
   );
 }
 
-/** R93, R102, R103: one ticket per unit, holder = buyer, random code, price snapshot. */
-async function issueTickets(tx: Tx, orderId: string, me: Caller): Promise<void> {
-  const { rows: items } = await tx.query<UnitPrice & { ticket_type_id: string; quantity: number }>(
-    `SELECT i.ticket_type_id, i.quantity, i.unit_price_cents, i.unit_discount_cents,
-            i.unit_fee_cents, i.unit_tax_cents
-       FROM order_items i WHERE i.order_id = $1 ORDER BY i.ticket_type_id`,
-    [orderId],
-  );
-  const ttIds: string[] = [];
-  const paid: number[] = [];
-  const fees: number[] = [];
-  const taxes: number[] = [];
-  const codes: string[] = [];
-  for (const it of items) {
-    for (let n = 0; n < it.quantity; n++) {
-      ttIds.push(it.ticket_type_id);
-      // R205: tickets copy their line's snapshot.
-      paid.push(it.unit_price_cents - it.unit_discount_cents);
-      fees.push(it.unit_fee_cents);
-      taxes.push(it.unit_tax_cents);
-      codes.push(generateTicketCode());
-    }
-  }
-  await tx.query(
-    `INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code,
-                          price_paid_cents, fee_cents, tax_cents)
-     SELECT o.event_id, x.tt, o.id, $2, $3, x.code, x.paid, x.fee, x.tax
-       FROM orders o,
-            unnest($4::uuid[], $5::text[], $6::int[], $7::int[], $8::int[])
-              WITH ORDINALITY AS x(tt, code, paid, fee, tax, n)
-      WHERE o.id = $1
-      ORDER BY x.n`,
-    [orderId, me.email, me.name, ttIds, codes, paid, fees, taxes],
-  );
-}
-
 async function pageOfOrders(
   db: Queryable,
   rows: (OrderRow & { seq: number })[],
@@ -443,4 +420,13 @@ async function pageOfOrders(
 ) {
   const shaped = toPage(rows, page, scope, key, (r) => r);
   return { items: await orderViews(db, shaped.items), next_cursor: shaped.next_cursor };
+}
+
+/** Ticket types of one order (its lines). */
+async function orderTicketTypeIds(db: Queryable, orderId: string): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    "SELECT ticket_type_id AS id FROM order_items WHERE order_id = $1",
+    [orderId],
+  );
+  return rows.map((r) => r.id);
 }

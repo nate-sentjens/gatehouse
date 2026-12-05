@@ -223,6 +223,13 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   their ticket types (D17 order) in one transaction. Duplicate refunds of a
   ticket serialise on the order row; refund vs check-in serialises on the
   ticket row, so a ticket is never both void and checked in (D23).
+- **Waitlist (F9, R116–R123).** Joins lock the ticket-type row, so
+  positions are dense and duplicates serialise (the primary key is the
+  backstop). Promotion runs inside every releasing transaction (order
+  cancel, expiry, refund) under the ticket-type locks it already holds, so a
+  released unit is never on public sale while someone waits, and each unit
+  promotes one person. It reads the event status after those locks, so it
+  never promotes into an event whose cancel has committed (D39).
 - **Event cancel (F12, R69–R73).** One transaction: event `FOR NO KEY UPDATE`
   (not `FOR UPDATE`, which would block the foreign-key checks of inserts in
   pay, refund and check-in and deadlock with them) →

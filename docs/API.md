@@ -51,9 +51,9 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/orgs/{orgId}/orders`                               | owner, staff        | built: `200 {items, next_cursor}`          |
 | POST   | `/api/orgs/{orgId}/orders/{orderId}/refunds`             | owner               | built: `201 {refund, order}`               |
 | GET    | `/api/orgs/{orgId}/ledger`                               | owner, lead         | built: `200 {items, next_cursor, summary}` |
-| POST   | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                                        |
-| DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                                        |
-| GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | 501                                        |
+| POST   | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | built: `201 {position}`                    |
+| DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | built: `204`                               |
+| GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | built: `200 {position}`                    |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/check-in`            | owner, staff        | built: `200 {ticket}`                      |
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | 501                                        |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                                        |
@@ -192,7 +192,13 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 ### Delivery
 
 - Body: `{id, type, created_at, data}` as JSON. `id` is the same on every retry (R145). Headers: `Content-Type: application/json`, `X-Gatehouse-Timestamp` (Unix seconds), `X-Gatehouse-Signature: sha256=<hex HMAC-SHA256 of "timestamp.raw_body", keyed with the secret>` (R147).
-- `data` (R146): `order.paid` → `{order}`; `order.refunded` → `{order, refund}` (the order view has no ticket codes; `refund` is the refund object); `ticket.checked_in` → `{ticket}` without `code`. `order.paid` fires on card payment and on free orders (paid at creation). `waitlist.promoted` (F9), `event.cancelled` (F12) and `ticket.transferred` (F23, `{ticket, from_email, to_email}`) fire once those features are built.
+- `data` (R146): `order.paid` → `{order}`; `order.refunded` → `{order, refund}` (the order view has no ticket codes; `refund` is the refund object); `ticket.checked_in` → `{ticket}` without `code`. `order.paid` fires on card payment and on free orders (paid at creation). `waitlist.promoted` → `{order, ticket_type_id, user_id}` (a free promotion also fires `order.paid`); `event.cancelled` → `{event}`; `ticket.transferred` (F23, `{ticket, from_email, to_email}`) fires once transfers are built.
 - Success is any 2xx. A redirect (never followed), another status, no response within 5 s, or a blocked/unresolvable host is a failure (R149). Retries wait `WEBHOOK_RETRY_BASE_SECONDS × 2^(n−1)` after attempt n (default base 2 s); 5 attempts in total.
 - Routing: webhooks of the event's org subscribed to the type. A lead-scoped webhook gets the event only if its creator leads the event's team (or an ancestor) when the action happens (R185); after losing the lead role it receives nothing (R186).
 - Delivery runs in a background worker; a slow or failing receiver never slows or fails the triggering request (R148).
+
+## Waitlist (F9: R97, R116–R123)
+
+- `POST /api/events/{eventId}/ticket-types/{ttId}/waitlist` (bearer) → `201 {position}`. Errors in order: 404 (unknown or unpublished event, ticket type not in it) → 409 `sales_closed` (event started) → 409 `already_on_waitlist` → 409 `not_sold_out` (`remaining` > 0). Joins on one ticket type are serialised on its row lock, so concurrent joins get dense positions and a user's duplicate joins get one 201.
+- `DELETE .../waitlist` → `204`; not on the list → 404. `GET .../waitlist/me` → `200 {position}`; not on the list → 404. Positions start at 1 and are computed, so everyone behind moves up when someone leaves or is promoted.
+- Promotion (R120–R123): whenever units are released (order cancel, expiry by the sweeper or at the next inventory write, refund), the same transaction gives each free unit to the first person in line: a `pending` 1-ticket order held for `ORDER_HOLD_SECONDS`, priced at promotion time with no promo code; if its total is 0 it is `paid` with its ticket instead (R121). They leave the list, and `waitlist.promoted` fires. A promoted order that expires or is cancelled promotes the next person. Released units reach public sale only when the list is empty. No promotion once the event has started or is cancelled (cancelling clears the list).

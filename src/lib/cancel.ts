@@ -52,6 +52,20 @@ export async function cancelEventCascade(
     types.map((t) => t.id),
   );
 
+  // A waitlist promotion that committed after the order SELECT above (it ran
+  // under ticket-type locks we now hold, so it has committed or will wait and
+  // then see `cancelled`) left a new pending order: pick those up too. SKIP
+  // LOCKED: a pay or order cancel holding one waits on our ticket-type locks
+  // and then refuses (pay rechecks the event) or cancels it itself.
+  const known = orders.map((o) => o.id);
+  const { rows: late } = await tx.query<OrderRow>(
+    `SELECT ${ORDER_COLUMNS} FROM orders o
+      WHERE o.event_id = $1 AND o.status = 'pending' AND NOT (o.id = ANY($2::uuid[]))
+      ORDER BY o.id FOR UPDATE SKIP LOCKED`,
+    [event.id, known],
+  );
+  orders.push(...late);
+
   // R71: pending orders (expired or not yet swept) release their holds.
   const pending = orders.filter((o) => o.status === "pending").map((o) => o.id);
   if (pending.length > 0) {

@@ -538,6 +538,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Promoted order and `sales_end` passed but event not started | Promotion still happens | Waitlist only requires "hasn't started" |
 | Promoted user's position after promotion | Removed → `GET .../waitlist/me` 404 | "They are removed" |
 | Leave/get waitlist on unpublished/unknown event | 404 | Hidden resource |
+| Raising `quantity` with people waiting | Not a release: no promotion; the new units are on public sale (D39) | R120 lists cancel, expiry, refund |
 | Attendees list contents | All tickets of the event, every status, oldest first; each with `holder_email`, `holder_name`, `status`, `ticket_type_id`, `checked_in_at` | "tickets with holder and status" |
 | Holder name for purchased tickets | Buyer's `name` at purchase time | Tickets need a name for `?q=` and CSV |
 | `/api/me/tickets` contents | All statuses, matched case-insensitively on `holder_email` | Spec silent |
