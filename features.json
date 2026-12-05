@@ -828,8 +828,27 @@
       "csv.test.ts > R135: names cannot become spreadsheet formulas",
       "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "csv.test.ts > R129/R130: valid rows issue complimentary tickets \u2192 200 {imported, errors}",
+        "csv.test.ts > R129/R21: auth \u2014 no token 401, outsider 404, missing file field 400",
+        "csv.test.ts > R129: UTF-8 names are kept",
+        "csv.test.ts > R129: ticket_type matches a ticket type of this event only",
+        "csv.test.ts > R131: invalid rows are skipped and reported as {row, reason}; rows count data rows from 1",
+        "csv.test.ts > R132: valid rows needing more than remaining \u2192 409 sold_out and nothing is created",
+        "csv.test.ts > R133: a file over 1,048,576 bytes \u2192 413 payload_too_large",
+        "csv.test.ts > R133: exactly 1,000 data rows is accepted",
+        "csv.test.ts > R133: more than 1,000 data rows \u2192 413 payload_too_large",
+        "csv.test.ts > R134/R21: auth \u2014 no token 401, outsider 404, staff 200",
+        "csv.test.ts > R134: an event with no tickets exports just the header",
+        "csv.test.ts > R134: header, content type, and every ticket in every status",
+        "csv.test.ts > R135: names cannot become spreadsheet formulas",
+        "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404"
+      ],
+      "check": "check.sh --full green (313 contract tests)",
+      "commit": "b0df930"
+    }
   },
   {
     "id": "F14",
