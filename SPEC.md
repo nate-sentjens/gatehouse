@@ -557,8 +557,10 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Webhook `events` empty / unknown type / duplicates | 400 `validation_error` | Input validation |
 | Webhook host that doesn't resolve at registration | Accepted. 400 `validation_error` only if the host (literal IP or any resolved address) is in a blocked range, unless it is in `WEBHOOK_ALLOWED_HOSTS`. Delivery-time resolution and IP pinning still block every attempt. | Spec rejects hosts that "resolve to" a blocked address; the delivery-time check is the real guard (ask organizers) |
 | Allowed hosts | Exact hostname match, case-insensitive; IP checks skipped entirely for them | "The one exception" |
+| Webhooks per org | At most 25 per org (owner and lead webhooks together), counted under the org row lock; the 26th → 400 `validation_error`. Bounds fan-out per action and one tenant's share of the worker (D11) | Security baseline: limits |
+| Webhook creator leaves the org | An org-wide webhook stops receiving once its creator is no longer a member (checked at fire time); owners can still list and delete it. A demoted owner's webhook stays org-wide (D28) but they can no longer manage it | R155; spec silent |
 | SSRF block at delivery time | Resolve and pin the IP per attempt; blocked → recorded as failed attempt with `status_code: null`, retried per schedule | Counts as "no response" |
-| Blocked ranges | IPv4/IPv6 loopback, RFC 1918, link-local (169.254/16 incl. metadata, fe80::/10), unique-local fc00::/7, 0.0.0.0/8, CGNAT 100.64/10, IPv4-mapped IPv6 of these, `metadata.google.internal` | "loopback, private, link-local or cloud metadata" |
+| Blocked ranges | IPv4/IPv6 loopback, RFC 1918, link-local (169.254/16 incl. metadata, fe80::/10), unique-local fc00::/7, 0.0.0.0/8, CGNAT 100.64/10, IPv4-mapped IPv6 of these, `metadata.google.internal`; also ::/96 (IPv4-compatible), NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 2002::/16, Teredo 2001::/32, site-local fec0::/10, 100::/64, multicast and reserved | "loopback, private, link-local or cloud metadata" |
 | Webhook secret format | 32 random bytes, hex | Strong HMAC key |
 | Webhook attempt with no response within 5 s, connection error or blocked IP | Recorded in deliveries with `status_code: null` | "`status_code` (null if there was no response)" |
 | Deleted webhook | Pending retries dropped | Spec silent |

@@ -63,9 +63,13 @@ export async function emitWebhookEvent(tx: Queryable, input: EmitInput): Promise
      INSERT INTO webhook_deliveries (webhook_id, event_id)
      SELECT w.id, ev.id FROM webhooks w, ev
       WHERE w.org_id = $1 AND $3 = ANY (w.events)
-        AND (w.scope = 'org' OR EXISTS (
+        -- An org-wide webhook stops when its creator leaves the org.
+        AND ((w.scope = 'org' AND (w.created_by IS NULL OR EXISTS (
+              SELECT 1 FROM memberships m WHERE m.org_id = w.org_id AND m.user_id = w.created_by)))
+             OR EXISTS (
               SELECT 1 FROM team_members tm JOIN path ON path.id = tm.team_id
-               WHERE tm.org_id = w.org_id AND tm.user_id = w.created_by AND tm.role = 'lead'))`,
+               WHERE tm.org_id = w.org_id AND tm.user_id = w.created_by AND tm.role = 'lead'
+                 AND w.scope = 'lead'))`,
     [input.orgId, input.eventId, input.type, JSON.stringify(input.data)],
   );
 }

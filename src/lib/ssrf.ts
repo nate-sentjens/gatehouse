@@ -1,4 +1,4 @@
-import { lookup } from "node:dns/promises";
+import { Resolver as DnsResolver, lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 
 /**
@@ -25,8 +25,14 @@ for (const [net, prefix] of [
   blocked.addSubnet(net, prefix, "ipv4");
 }
 for (const [net, prefix] of [
-  ["::", 128],
-  ["::1", 128],
+  // ::/96 covers ::, ::1 and IPv4-compatible addresses (::a.b.c.d).
+  ["::", 96],
+  ["64:ff9b::", 96], // NAT64
+  ["64:ff9b:1::", 48], // local-use NAT64
+  ["100::", 64], // discard
+  ["2001::", 32], // Teredo
+  ["2002::", 16], // 6to4 (embeds an IPv4 address)
+  ["fec0::", 10], // deprecated site-local
   ["fe80::", 10],
   ["fc00::", 7],
   ["ff00::", 8],
@@ -71,7 +77,29 @@ export function parseWebhookUrl(raw: string, allowedHosts: string[]): WebhookTar
 
 export type Resolver = (host: string) => Promise<string[]>;
 
-export const systemResolver: Resolver = async (host) =>
+/**
+ * DNS via c-ares (`dns.Resolver`), which runs off the libuv threadpool, so
+ * slow or silent nameservers can't starve password hashing; each query has
+ * its own timeout and is cancelled on our deadline. Hosts in /etc/hosts
+ * aren't visible to c-ares: allowed hosts (operator-chosen, e.g.
+ * host.docker.internal) still use the system lookup.
+ */
+export const systemResolver: Resolver = (host) => {
+  const r = new DnsResolver({ timeout: 1000, tries: 2 });
+  const timer = setTimeout(() => r.cancel(), 4000);
+  timer.unref();
+  const ok = (p: Promise<string[]>) => p.catch(() => [] as string[]);
+  return Promise.all([ok(r.resolve4(host)), ok(r.resolve6(host))])
+    .then(([v4, v6]) => {
+      const all = [...v4, ...v6];
+      if (all.length === 0) throw new Error("ENOTFOUND");
+      return all;
+    })
+    .finally(() => clearTimeout(timer));
+};
+
+/** System lookup (getaddrinfo, reads /etc/hosts) for operator-allowed hosts only. */
+export const allowedHostResolver: Resolver = async (host) =>
   (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
 
 /**
@@ -108,6 +136,7 @@ export async function resolveForDelivery(
   resolve: Resolver = systemResolver,
 ): Promise<string | null> {
   if (isIP(t.host)) return t.allowed || !isBlockedIp(t.host) ? t.host : null;
+  if (t.allowed && resolve === systemResolver) resolve = allowedHostResolver;
   if (!t.allowed && (BLOCKED_NAMES.has(t.host) || t.host.endsWith(".localhost"))) return null;
   let addrs: string[];
   try {

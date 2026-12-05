@@ -5,7 +5,8 @@ import { errors } from "../http/errors.js";
 import { parsePageParams, toPage } from "../http/pagination.js";
 import { parseBody } from "../http/validation.js";
 import { type EventScope, eventScope, isLead } from "../lib/access.js";
-import { isUuid } from "../lib/orgs.js";
+import { isUuid, lockOrgRow } from "../lib/orgs.js";
+import { withTx } from "../db/pool.js";
 import { blockedAtRegistration, parseWebhookUrl } from "../lib/ssrf.js";
 import { isoMillis } from "../lib/time.js";
 import { generateWebhookSecret } from "../lib/tokens.js";
@@ -71,12 +72,16 @@ async function ownWebhook(
 ): Promise<string> {
   if (!isUuid(webhookId)) throw errors.notFound();
   const { rows } = await db.query<{ id: string }>(
-    `SELECT id FROM webhooks WHERE id = $1 AND org_id = $2 AND ($3::boolean OR created_by = $4)`,
+    `SELECT id FROM webhooks
+      WHERE id = $1 AND org_id = $2 AND ($3::boolean OR (created_by = $4 AND scope = 'lead'))`,
     [webhookId, orgId, scope.role === "owner", userId],
   );
   if (!rows[0]) throw errors.notFound();
   return rows[0].id;
 }
+
+/** Bounds fan-out per triggering action and worker load per tenant. */
+export const MAX_WEBHOOKS_PER_ORG = 25;
 
 /** F11: R140–R153; delta-1 lead webhooks R185, R186 (D28). */
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {
@@ -100,13 +105,27 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
       ]);
     }
     const secret = generateWebhookSecret();
-    const { rows } = await pool.query<WebhookRow>(
-      `INSERT INTO webhooks (org_id, url, events, secret, created_by, scope)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, url, events, created_at, seq`,
-      [orgId, body.url, body.events, secret, userId, scope.role === "owner" ? "org" : "lead"],
-    );
-    return reply.status(201).send({ webhook: webhookView(rows[0]!), secret });
+    const row = await withTx(pool, async (tx) => {
+      // Limit (SPEC §4 "Webhooks per org"): counted under the org row lock.
+      await lockOrgRow(tx, orgId, "update");
+      const { rows: n } = await tx.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM webhooks WHERE org_id = $1",
+        [orgId],
+      );
+      if (n[0]!.n >= MAX_WEBHOOKS_PER_ORG) {
+        throw errors.validation(`An org can have at most ${MAX_WEBHOOKS_PER_ORG} webhooks`, [
+          { path: "url", message: "webhook limit reached" },
+        ]);
+      }
+      const { rows } = await tx.query<WebhookRow>(
+        `INSERT INTO webhooks (org_id, url, events, secret, created_by, scope)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, url, events, created_at, seq`,
+        [orgId, body.url, body.events, secret, userId, scope.role === "owner" ? "org" : "lead"],
+      );
+      return rows[0]!;
+    });
+    return reply.status(201).send({ webhook: webhookView(row), secret });
   });
 
   // R141, R185: owners list every webhook of the org; a lead only their own.
@@ -118,7 +137,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     const page = parsePageParams(req.query as Record<string, unknown>, scope, config.cursorSecret);
     const { rows } = await pool.query<WebhookRow>(
       `SELECT id, url, events, created_at, seq FROM webhooks
-        WHERE org_id = $1 AND ($2::boolean OR created_by = $3) AND seq > $4
+        WHERE org_id = $1 AND ($2::boolean OR (created_by = $3 AND scope = 'lead')) AND seq > $4
         ORDER BY seq LIMIT $5`,
       [orgId, access.role === "owner", userId, page.afterSeq, page.limit + 1],
     );
@@ -147,7 +166,11 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
       const access = await manager(pool, orgId, userId);
       const id = await ownWebhook(pool, access, orgId, userId, webhookId);
       const scope = `deliveries:${id}`;
-      const page = parsePageParams(req.query as Record<string, unknown>, scope, config.cursorSecret);
+      const page = parsePageParams(
+        req.query as Record<string, unknown>,
+        scope,
+        config.cursorSecret,
+      );
       const { rows } = await pool.query<AttemptRow>(
         `SELECT a.id, a.webhook_id, d.event_id, e.type, a.attempt, a.status_code, a.created_at, a.seq
            FROM webhook_attempts a
