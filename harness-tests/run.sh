@@ -29,7 +29,13 @@ static_tests() {
     check "$f tools are Read, Grep, Glob only" "[[ \"\$(frontmatter '$f' | sed -n 's/^tools: *//p')\" == 'Read, Grep, Glob' ]]"
   done
   check "CLAUDE.md <= 80 lines" "[[ \$(wc -l < CLAUDE.md) -le 80 ]]"
-  local n; n=$(git ls-files 2>/dev/null | grep -v -e '^harness-tests/fixtures/' -e 'package-lock.json' | wc -l | tr -d ' ')
+  # Pre-event checks look at the harness as imported (tag harness-pre-event) when it
+  # exists, so app code written on the day doesn't count against them.
+  local files
+  if git rev-parse -q --verify harness-pre-event >/dev/null; then
+    files="$(git ls-tree -r --name-only harness-pre-event)"
+  else files="$(git ls-files 2>/dev/null)"; fi
+  local n; n=$(printf '%s\n' "$files" | grep -v -e '^harness-tests/fixtures/' -e 'package-lock.json' | wc -l | tr -d ' ')
   check "harness file count (got $n; limit 36 = specified layout + .gitleaks.toml + privacy gate)" "[[ $n -le 36 ]]"
   for f in scripts/*.sh .claude/hooks/*.sh .githooks/* harness-tests/run.sh; do
     check "$f executable" "[[ -x '$f' ]]"
@@ -39,7 +45,7 @@ static_tests() {
   else echo "  skip shellcheck (not installed)"; fi
   # No app code may ship in the harness (event rule: app written on the day).
   local appcode
-  appcode="$(git ls-files 2>/dev/null | grep -E -e '^(src|app|server|api|lib|migrations|db|prisma)/' \
+  appcode="$(printf '%s\n' "$files" | grep -E -e '^(src|app|server|api|lib|migrations|db|prisma)/' \
     -e '(^|/)Dockerfile$' -e '(^|/)(docker-)?compose\.ya?ml$' -e '\.sql$' || true)"
   check "no app code in harness${appcode:+ (found: $appcode)}" "[[ -z '$appcode' ]]"
   if docker image inspect zricethezav/gitleaks:v8.30.1 >/dev/null 2>&1; then
@@ -51,8 +57,10 @@ static_tests() {
 # New temp git repo containing the harness; lock engaged.
 mkrepo() {
   local d; d="$(mktemp -d)"
-  rsync -a --exclude .git --exclude node_modules --exclude '.harness/hook.log' --exclude '.harness/.last-*' "$ROOT/" "$d/"
-  ( cd "$d" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init && scripts/contract-lock.sh >/dev/null )
+  rsync -a --exclude .git --exclude node_modules --exclude chat-logs --exclude '.harness/hook.log' --exclude '.harness/.last-*' "$ROOT/" "$d/"
+  # Hook tests start from an unconfigured harness, whatever the live commands.env says.
+  sed -i.bak -E 's/^(UNIT_CMD|TYPECHECK_CMD|LINT_CMD|FORMAT_CMD|AUDIT_CMD)=.*/\1=""/' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
+  ( cd "$d" && git init -q && git add -A && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init && scripts/contract-lock.sh >/dev/null )
   echo "$d"
 }
 # hook <repo> <hook> <fixture> -> sets RC and ERR
