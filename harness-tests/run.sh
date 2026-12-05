@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Harness self-tests. Ships with the harness as evidence it was tested.
+# Usage: harness-tests/run.sh [static|hooks|all]   (default: all)
+# Plain bash asserts; each hook case runs in its own temp git repo.
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FIX="$ROOT/harness-tests/fixtures"
+MODE="${1:-all}"
+PASS=0; FAIL=0
+ok()   { echo "  ok   $1"; PASS=$((PASS+1)); }
+bad()  { echo "  FAIL $1"; FAIL=$((FAIL+1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+frontmatter() { awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$1"; }
+
+static_tests() {
+  echo "== layer 1: static"
+  cd "$ROOT" || exit 1
+  check "settings.json is valid JSON" "jq -e . .claude/settings.json >/dev/null"
+  for f in "$FIX"/*.json; do check "fixture $(basename "$f") is valid JSON" "jq -e . '$f' >/dev/null"; done
+  for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do
+    check "$f has name+description" "frontmatter '$f' | grep -q '^name: ' && frontmatter '$f' | grep -q '^description: '"
+  done
+  for f in .claude/skills/*/SKILL.md; do
+    check "$f disable-model-invocation: true" "frontmatter '$f' | grep -q '^disable-model-invocation: true'"
+    check "$f <= 120 lines" "[[ \$(wc -l < '$f') -le 120 ]]"
+  done
+  for f in .claude/agents/*.md; do
+    check "$f tools are Read, Grep, Glob only" "[[ \"\$(frontmatter '$f' | sed -n 's/^tools: *//p')\" == 'Read, Grep, Glob' ]]"
+  done
+  check "CLAUDE.md <= 80 lines" "[[ \$(wc -l < CLAUDE.md) -le 80 ]]"
+  local n; n=$(git ls-files 2>/dev/null | grep -v -e '^harness-tests/fixtures/' -e 'package-lock.json' | wc -l | tr -d ' ')
+  check "harness file count (got $n; limit 33 = specified layout + .gitleaks.toml)" "[[ $n -le 33 ]]"
+  for f in scripts/*.sh .claude/hooks/*.sh harness-tests/run.sh; do
+    check "$f executable" "[[ -x '$f' ]]"
+  done
+  if command -v shellcheck >/dev/null; then
+    check "shellcheck clean" "shellcheck -S warning scripts/*.sh .claude/hooks/*.sh harness-tests/run.sh"
+  else echo "  skip shellcheck (not installed)"; fi
+  # No app code may ship in the harness (event rule: app written on the day).
+  local appcode
+  appcode="$(git ls-files 2>/dev/null | grep -E -e '^(src|app|server|api|lib|migrations|db|prisma)/' \
+    -e '(^|/)Dockerfile$' -e '(^|/)(docker-)?compose\.ya?ml$' -e '\.sql$' || true)"
+  check "no app code in harness${appcode:+ (found: $appcode)}" "[[ -z '$appcode' ]]"
+  if docker image inspect zricethezav/gitleaks:v8.30.1 >/dev/null 2>&1; then
+    check "gitleaks: no secrets in harness" \
+      "docker run --rm -v '$ROOT:/repo:ro' zricethezav/gitleaks:v8.30.1 dir /repo --config /repo/.gitleaks.toml --no-banner --redact -l error >/dev/null 2>&1"
+  else echo "  skip gitleaks (image not pulled)"; fi
+}
+
+# New temp git repo containing the harness; lock engaged.
+mkrepo() {
+  local d; d="$(mktemp -d)"
+  rsync -a --exclude .git --exclude node_modules --exclude '.harness/hook.log' --exclude '.harness/.last-*' "$ROOT/" "$d/"
+  ( cd "$d" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm init && scripts/contract-lock.sh >/dev/null )
+  echo "$d"
+}
+# hook <repo> <hook> <fixture> -> sets RC and ERR
+hook() {
+  local d="$1" h="$2" fx="$3"
+  ERR="$(sed "s#__ROOT__#$d#g" "$FIX/$fx.json" | CLAUDE_PROJECT_DIR="$d" "$d/.claude/hooks/$h" 2>&1 >/dev/null)"; RC=$?
+}
+setenv() { sed -i.bak "s#^$2=.*#$2=\"$3\"#" "$1/.harness/commands.env" && rm -f "$1/.harness/commands.env.bak"; }
+
+hook_tests() {
+  echo "== layer 2: hooks"
+  local d P=protect-paths.sh S=stop-check.sh
+  d="$(mkrepo)"
+  hook "$d" $P edit-contract;      check "1 edit tests/contract while locked -> exit 2" "[[ $RC -eq 2 && \"\$ERR\" == *contract-unlock* ]]"
+  check "1 block logged to hook.log" "grep -q 'block tool=Edit' '$d/.harness/hook.log'"
+  rm "$d/.harness/contract-lock"
+  hook "$d" $P edit-contract;      check "2 same edit unlocked -> exit 0" "[[ $RC -eq 0 ]]"
+  hook "$d" $P bash-echo-contract; check "2b bash write to tests/contract unlocked -> exit 0" "[[ $RC -eq 0 ]]"
+  (cd "$d" && scripts/contract-lock.sh >/dev/null)
+  hook "$d" $P write-settings;     check "3 write .claude/settings.json -> blocked" "[[ $RC -eq 2 ]]"
+  hook "$d" $P edit-hook;          check "3 edit .claude/hooks/a.sh -> blocked" "[[ $RC -eq 2 ]]"
+  hook "$d" $P edit-commands-env;  check "4 edit .harness/commands.env -> allowed" "[[ $RC -eq 0 ]]"
+  hook "$d" $P bash-rm-lock;       check "5 bash rm .harness/contract-lock -> blocked" "[[ $RC -eq 2 ]]"
+  hook "$d" $P bash-echo-contract; check "6 bash echo > tests/contract while locked -> blocked" "[[ $RC -eq 2 ]]"
+  hook "$d" $P bash-unlock;        check "6b bash scripts/contract-unlock.sh -> blocked" "[[ $RC -eq 2 ]]"
+  hook "$d" $P bash-npm-test;      check "7 bash npm test -> allowed" "[[ $RC -eq 0 ]]"
+  hook "$d" $S stop;               check "8 stop hook, commands unconfigured -> exit 0" "[[ $RC -eq 0 ]]"
+  rm -rf "$d"
+
+  d="$(mkrepo)"
+  setenv "$d" UNIT_CMD "echo unit-failure-marker; false"
+  setenv "$d" APP_URL "http://127.0.0.1:9"
+  hook "$d" $S stop;               check "9 stop hook, failing UNIT_CMD -> exit 2 with failure" "[[ $RC -eq 2 && \"\$ERR\" == *unit-failure-marker* && \"\$ERR\" == *'explain to Nate'* ]]"
+  hook "$d" $S stop;               check "9b unchanged tree after fail -> cached exit 2" "[[ $RC -eq 2 ]] && grep -q cached-fail '$d/.harness/hook.log'"
+  rm -rf "$d"
+
+  d="$(mkrepo)"
+  setenv "$d" UNIT_CMD "true"
+  setenv "$d" APP_URL "http://127.0.0.1:9"
+  hook "$d" $S stop;               check "10a contract skipped (stack down) -> exit 0, not cached green" "[[ $RC -eq 0 && ! -f '$d/.harness/.last-green' ]]"
+  setenv "$d" CONTRACT_CMD "true"
+  (cd "$d" && python3 -m http.server 18989 >/dev/null 2>&1 & echo $! > "$d/.srv")
+  setenv "$d" APP_URL "http://127.0.0.1:18989"; sleep 1
+  hook "$d" $S stop;               check "10b green run writes .last-green" "[[ $RC -eq 0 && -f '$d/.harness/.last-green' ]]"
+  local t0=$SECONDS
+  hook "$d" $S stop;               check "10 nothing changed since green -> fast exit 0" "[[ $RC -eq 0 && $((SECONDS-t0)) -le 2 ]] && grep -q cached-green '$d/.harness/hook.log'"
+  kill "$(cat "$d/.srv")" 2>/dev/null
+  rm -rf "$d"
+
+  d="$(mkrepo)"
+  echo "// tampered" >> "$d/tests/contract/README.md"
+  # shellcheck disable=SC2034  # ERR is read inside check's eval
+  ERR="$(cd "$d" && scripts/check.sh --fast 2>&1)"; RC=$?
+  check "11 check.sh with lock + modified tests/contract -> lock failure" "[[ $RC -ne 0 && \"\$ERR\" == *'modified while locked'* ]]"
+  rm -rf "$d"
+}
+
+case "$MODE" in
+  static) static_tests ;;
+  hooks)  hook_tests ;;
+  all)    static_tests; hook_tests ;;
+  *) echo "usage: $0 [static|hooks|all]"; exit 64 ;;
+esac
+echo "== $PASS passed, $FAIL failed"
+[[ $FAIL -eq 0 ]]

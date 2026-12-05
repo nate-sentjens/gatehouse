@@ -1,0 +1,15 @@
+# harness runtime state
+.harness/hook.log
+.harness/.last-green
+.harness/.last-fail
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+# secrets: never commit; compose uses inline non-secret defaults
+.env
+.env.*
+secrets/
+.DS_Store
+# Claude Code worktrees (claude -w)
+.claude/worktrees/

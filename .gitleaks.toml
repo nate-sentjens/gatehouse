@@ -1,0 +1,11 @@
+# gitleaks config: default rules plus one narrow allowlist.
+# Claude Code transcripts (chat-logs/) record the API beta-flag list, e.g.
+# "betas":["claude-code-20250219","oauth-2025-04-20",...]. The generic-api-key
+# rule flags the flag names. Only strings shaped like a dated beta name
+# (lowercase words + YYYY-MM-DD) are allowed; nothing else is suppressed.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Anthropic API beta flag names in Claude Code transcripts"
+regexes = ['''^[a-z][a-z0-9-]*-20\d{2}-\d{2}-\d{2}$''']

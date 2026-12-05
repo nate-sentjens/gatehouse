@@ -1,0 +1,8 @@
+{
+  "name": "contract-tests",
+  "private": true,
+  "type": "module",
+  "description": "Black-box HTTP contract tests, written from SPEC.md only. Independent of the app's stack.",
+  "scripts": { "test": "vitest run" },
+  "devDependencies": { "vitest": "^3.2.4" }
+}
