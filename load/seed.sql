@@ -27,7 +27,7 @@ SELECT s.id, :'buyer', s.event_id, :'org', 'paid', 2000, '4242', now() FROM seed
 INSERT INTO order_items (order_id, ticket_type_id, quantity, unit_price_cents)
 SELECT s.id, s.tt, 2, 1000 FROM seed_orders s;
 
-INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code, price_cents)
+INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code, price_paid_cents)
 SELECT s.event_id, s.tt, s.id, :'buyer_email', :'buyer_name',
        md5(random()::text || clock_timestamp()::text || n) || md5(random()::text || n), 1000
   FROM seed_orders s, generate_series(1, 2) n;
