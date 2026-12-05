@@ -109,6 +109,24 @@ flowchart LR
 | `harness-tests/run.sh`                                                | Self-tests: static checks and hook unit tests (evidence the harness works).                                                                                                                                                                                                                                                                             |
 | `docs/RUNBOOK.md`                                                     | Day-of checklist: who does what, when.                                                                                                                                                                                                                                                                                                                  |
 
+## Independent review loop
+
+Every feature commit was reviewed twice before the next slice started. Inside
+the main session, the `spec-reviewer` subagent checked each slice against
+SPEC.md, and the `security-reviewer` subagent ran on the commits every few
+slices. A separate supervisor session then reviewed every feature commit from
+the repo alone and sent back accept/fix lists; nothing moved on while it had
+open defects. Two catches it made:
+
+- **Cancel vs pay:** a pay that raced an event cancel could commit a paid
+  order after the cascade had refunded the event, leaving it paid and
+  unrefunded. Fix: pay rechecks the event after taking its ticket-type locks,
+  and the cascade re-reads late orders (D38).
+- **Promo redemptions:** the first design used a partial unique index for
+  "one live redemption per user", but an index can't read the order's status
+  or `now()`. The redesign keeps a redemption row only while its order is live,
+  with a plain unique key and release-by-delete (D33 amendment).
+
 ## Known limitations
 
 - **The Bash guard is a heuristic.** It string-matches commands that mention

@@ -8,8 +8,8 @@ may also include `details: [{path, message}]`. List routes take `?limit=`
 (default 50, max 100) and `?cursor=`, and return
 `{"items": [...], "next_cursor": string | null}`, oldest first.
 
-The **Status** column tracks the build. `501` means a stub that returns
-501 `not_implemented`. The contract for each route is in `SPEC.md` §2.1.
+The **Status** column shows what each route returns as built; every listed
+route is implemented. The contract for each route is in `SPEC.md` §2.1.
 
 | Method | Path                                                     | Auth                | Status                                     |
 | ------ | -------------------------------------------------------- | ------------------- | ------------------------------------------ |

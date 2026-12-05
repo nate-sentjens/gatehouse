@@ -11,7 +11,7 @@ info:
 
     **Teams (delta-1).** Org owners and staff in no team see every event; staff in at least one team see only events they cover; hidden events are 404 on every route that takes an event or something inside it.
 
-    **Build status.** `x-implementation-status` on each operation is `implemented`, `stub` (registered, answers 501), `cut` (registered, answers 501, will not be built) or `not-registered` (documented from SPEC.md; the router answers 404). `x-planned-error-codes` on a response lists SPEC codes not yet in `src/http/errors.ts`.
+    **Build status.** `x-implementation-status` on each operation is `implemented`, `stub` (registered, answers 501), `cut` (registered, answers 501, will not be built) or `not-registered` (documented from SPEC.md; the router answers 404). Every SPEC error code is implemented (`src/http/errors.ts`).
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary

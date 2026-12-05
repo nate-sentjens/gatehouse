@@ -114,7 +114,6 @@ migrations/        SQL schema; constraints enforce the invariants
 
 ## Known limitations
 
-- Routes of features not yet passing in the traceability table below return 501.
 - Login lockout under concurrency (R37): the app was checked directly (12 concurrent
   wrong-password logins → 10 × 401, 2 × 429; correct logins at 9 failures → 200), but the
   contract test only asserts no 5xx and a later 429. Left as is: the tests are locked.
@@ -129,6 +128,14 @@ migrations/        SQL schema; constraints enforce the invariants
   sweeper; a deadlock is retried 3 times before a 500.
 - A ticket transferred to an email with no account goes to whoever registers that email first (registration has no email verification; R231, R235, D36).
 - A NUL or control character in a request header (e.g. `Idempotency-Key`) is rejected by Node's HTTP parser before the app sees it: 400 with Node's default body (or a closed connection), not the spec's error shape (R10, R157).
+- Security review deferrals for F22 (seats, D35): an order's seat labels are checked against
+  the database before `max_per_order` rejects an oversized order, so a large seat list costs
+  one wasted query before its 400. A seat whose pending order has expired but is locked by a
+  concurrent pay or cancel shows `available` on the seat map while ordering it returns 409
+  `seat_unavailable` until the sweeper releases it (about a second). No seat is ever held or
+  sold twice.
+- Seat-waitlist (R228) and seated CSV import rows (R229) have no contract test (tests were
+  locked); both were checked against the running stack with a scratch test before commit.
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 
@@ -139,10 +146,20 @@ migrations/        SQL schema; constraints enforce the invariants
 | R-ids     | What changed                                                                                                                   | Feature | Status   |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- | -------- |
 | R159–R171 | Nested teams (≤ 5 levels) and team membership with `lead`/`member` roles                                                       | F17     | built    |
-| R172–R182 | Staff in teams only see and manage events they cover; events gain `team_id`                                                    | F18     | pending  |
-| R183–R186 | Leads refund and see the ledger for events they lead; lead-owned webhooks (with F11)                                           | F19     | pending  |
+| R172–R182 | Staff in teams only see and manage events they cover; events gain `team_id`                                                    | F18     | built    |
+| R183–R186 | Leads refund and see the ledger for events they lead; lead-owned webhooks (with F11)                                           | F19     | built    |
 | R187      | Error codes `team_too_deep`, `team_cycle`, `team_not_empty`; `already_member` for teams                                        | F17     | built    |
 | changed   | R18, R19, R21–R23, R25, R26, R46, R48–R51, R112, R140–R143 now carry the team rules (struck-through originals kept in SPEC.md) | F17–F19 | as above |
+
+**delta-2, Addendum B: commerce** (`spec/delta-2.md`, SPEC.md R188–R245, D32–D40).
+
+| R-ids                 | What changed                                                                                                   | Feature | Status   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | -------- |
+| R203–R205, R207–R216  | Ticket fees and event tax; per-ticket price snapshot; order breakdown; refund, cancel and ledger amounts       | F20     | built    |
+| R188–R202, R206, R244, R245 | Promo codes: organizer routes, redemption at order create, release on expiry/cancel, concurrency, new error codes | F21     | built    |
+| R217–R230             | Reserved seats: seated ticket types, public seat map, seat orders, `seat_unavailable`, waitlist/CSV/transfer rules | F22     | built    |
+| R231–R243             | Ticket transfers, new codes, code visibility (R241), `ticket.transferred`, transfer races                      | F23     | built    |
+| changed               | R48, R51, R63, R64, R67, R70, R74, R93, R98, R99, R106, R114, R115, R120, R124, R127, R129, R130, R134, R144 now carry the delta-2 rules (struck-through originals kept in SPEC.md) | F20–F23 | as above |
 
 ## Harness
 
