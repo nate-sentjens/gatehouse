@@ -17,6 +17,7 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 ## D3. Login lockout counting (R37)
 - **Decision:** Failed logins are counted per lowercased email in a sliding 60-second window. The first 10 failures return 401. While 10 or more failures are in the window, every attempt returns 429 and is not counted, including attempts with the right password. Unknown emails are counted the same way.
 - **Consequence:** The 11th attempt is the first 429. The window does not extend while the email is locked out.
+- **Implementation (F2):** The password is checked first, outside any lock. Then a per-email advisory lock is taken, failures in the window are counted, and the attempt is either refused with 429 (at 10 or more) or, if the password was wrong, recorded as a failure. Count-and-insert is atomic, so 12 concurrent bad logins produce exactly 10 × 401 and 2 × 429. Correct-password logins that are still in flight never count as failures. A cheap count without the lock lets an email that is already locked out skip the hash. Emails are lowercased by Postgres `lower()`, the same function the unique index uses. An unknown email is checked against a dummy argon2 hash so both failure paths take about the same time (R35). Password length is counted in Unicode code points (R33).
 
 ## D4. Tokens and IDs (R7, R31, R36)
 - **Decision:** Tokens are opaque and random (≥256 bits), stored hashed, and expire after 24 hours. Logout revokes only the token that was presented. All IDs are UUIDv4.

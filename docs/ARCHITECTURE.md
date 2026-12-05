@@ -18,6 +18,7 @@ dispatcher (F11).
 | `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                         |
 | `src/schemas/`           | One strict schema per request body                                                                                                           |
 | `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                     |
+| `src/lib/`               | Pure helpers: tokens, argon2id password hashing, the `user` serializer, time formatting                                                      |
 | `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                         |
 | `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                   |
 
@@ -79,6 +80,11 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
 - **Idempotency.** The key row is inserted in the same transaction as the work.
   A concurrent duplicate blocks on the primary key, then either replays the
   committed response or proceeds if the first transaction rolled back.
+- **One account per email (R34).** A unique index on `lower(email)` settles
+  concurrent registrations. The loser's `23505` becomes 409 `email_taken`.
+- **Login lockout (R37).** A per-email `pg_advisory_xact_lock` serialises the
+  count-and-record step in `login_failures`, after the password check. Concurrent bad logins can't all
+  get under the limit, and the slow hash runs before the lock is taken.
 - **Last owner (R47).** Membership changes lock the org row (`FOR UPDATE`)
   before counting owners.
 - **State transitions.** Changes such as pending → paid, valid → checked_in and

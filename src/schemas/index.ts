@@ -18,12 +18,19 @@ import {
 // ---- auth (R29, R30, R33)
 export const registerBody = z.strictObject({
   email,
-  password: z.string().min(10).max(1024),
+  // R33: "10 to 1,024 characters", counted in code points (not UTF-16 units).
+  password: z
+    .string()
+    .max(4096)
+    .refine((p) => {
+      const n = [...p].length;
+      return n >= 10 && n <= 1024;
+    }, "must be 10 to 1024 characters"),
   name: personName,
 });
 export const loginBody = z.strictObject({
   email: z.string().max(254),
-  password: z.string().max(1024),
+  password: z.string().max(4096),
 });
 
 // ---- orgs and members (R39, R40, R44, R45)

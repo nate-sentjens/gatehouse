@@ -14,10 +14,10 @@ The **Status** column tracks the build. `501` means a stub that returns
 | Method | Path                                                     | Auth                | Status                       |
 | ------ | -------------------------------------------------------- | ------------------- | ---------------------------- |
 | GET    | `/api/health`                                            | none                | built: `200 {"status":"ok"}` |
-| POST   | `/api/auth/register`                                     | none                | 501                          |
-| POST   | `/api/auth/login`                                        | none                | 501                          |
-| POST   | `/api/auth/logout`                                       | bearer              | 501                          |
-| GET    | `/api/me`                                                | bearer              | 501                          |
+| POST   | `/api/auth/register`                                     | none                | built: `201 {user, token}`   |
+| POST   | `/api/auth/login`                                        | none                | built: `200 {user, token}`   |
+| POST   | `/api/auth/logout`                                       | bearer              | built: `204`                 |
+| GET    | `/api/me`                                                | bearer              | built: `200 {user}`          |
 | POST   | `/api/orgs`                                              | bearer              | 501                          |
 | GET    | `/api/orgs`                                              | bearer              | 501                          |
 | GET    | `/api/orgs/{orgId}`                                      | member              | 501                          |
@@ -57,3 +57,16 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                          |
 | DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner               | 501                          |
 | GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner               | 501                          |
+
+## Auth (F2: R29–R38)
+
+`user` is `{id, email, name, created_at}`. It never includes a password hash or token. `email` is returned as registered.
+
+- `POST /api/auth/register` `{email, password, name}` → `201 {user, token}`.
+  `email` must contain one `@` with no whitespace and be at most 254 characters. `password` must be 10–1024 characters. `name` must be 1–200 characters after trimming. Unknown fields → 400 `validation_error`. An email already registered, compared case-insensitively, → 409 `email_taken`.
+- `POST /api/auth/login` `{email, password}` → `200 {user, token}`. The email lookup is case-insensitive.
+  A wrong password and an unknown email both return 401 `unauthenticated` with the message `Invalid email or password`. After 10 failures for one email within 60 s, every attempt returns 429 `rate_limited` until the oldest failure leaves the window, even with the right password (DECISIONS D3). Each login issues a new token. Earlier tokens stay valid.
+- `POST /api/auth/logout` → `204` with no body. It revokes only the token presented.
+- `GET /api/me` → `200 {user}`.
+
+Tokens are 256-bit random base64url strings. The server stores only their SHA-256 hash, and they expire after 24 hours. A missing, malformed, unknown, expired or revoked token → 401 `unauthenticated`.
