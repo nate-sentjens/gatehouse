@@ -117,7 +117,9 @@ export function ticketView(row: TicketRow, opts: { code: boolean } = { code: tru
     event_id: row.event_id,
     holder_email: row.holder_email,
     holder_name: row.holder_name,
-    ...(opts.code ? { code: row.code } : {}),
+    // Red team: only an explicit `code: false` hides the code, so a call
+    // through Array.map (index as opts) can't drop it.
+    ...(opts?.code === false ? {} : { code: row.code }),
     seat: row.seat,
     status: row.status,
     price_paid_cents: row.price_paid_cents,

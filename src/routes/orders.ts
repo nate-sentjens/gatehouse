@@ -253,7 +253,8 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         WHERE lower(k.holder_email) = lower($1) AND k.seq > $2 ORDER BY k.seq LIMIT $3`,
       [me.email, page.afterSeq, page.limit + 1],
     );
-    return toPage(rows, page, scope, config.cursorSecret, ticketView);
+    // R100: the caller holds these tickets, so they see the codes.
+    return toPage(rows, page, scope, config.cursorSecret, (t) => ticketView(t));
   });
 
   // R101, R18, R177: only orders of events the caller can see.
