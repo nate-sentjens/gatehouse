@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { pgConstraint, pgErrorCode, type Tx, withTx } from "../db/pool.js";
+import { pgConstraint, pgErrorCode, type Queryable, type Tx, withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
 import { parsePageParams, toPage } from "../http/pagination.js";
@@ -145,7 +145,7 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
   app.patch<{ Params: MemberParams }>("/orgs/:orgId/members/:userId", async (req) => {
     const { userId } = caller(req);
     const { orgId, userId: targetId } = req.params;
-    await requireOwnerBeforeLock(orgId, userId);
+    await requireOwnerBeforeLock(orgId, userId, targetId);
     return withTx(pool, async (tx) => {
       await lockOrg(tx, orgId);
       const target = await loadMember(tx, orgId, targetId);
@@ -168,7 +168,7 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
   app.delete<{ Params: MemberParams }>("/orgs/:orgId/members/:userId", async (req, reply) => {
     const { userId } = caller(req);
     const { orgId, userId: targetId } = req.params;
-    await requireOwnerBeforeLock(orgId, userId);
+    await requireOwnerBeforeLock(orgId, userId, targetId);
     await withTx(pool, async (tx) => {
       await lockOrg(tx, orgId);
       const target = await loadMember(tx, orgId, targetId);
@@ -186,12 +186,20 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
 
   /**
    * R45–R47 step 1 (D18): the caller's role, read before the org lock. 404 for
-   * non-members, 403 for staff. Reading it before waiting on the lock means an
-   * owner who loses a demote-each-other race still reaches the last-owner rule
-   * and gets 409 `last_owner`, as R47 requires.
+   * non-members. For a non-owner, R13 puts 404 before 403, so a target that
+   * isn't a member is 404 and only then is the caller refused with 403.
+   * Reading the role before waiting on the lock means an owner who loses a
+   * demote-each-other race still reaches the last-owner rule and gets 409
+   * `last_owner`, as R47 requires.
    */
-  async function requireOwnerBeforeLock(orgId: string, userId: string): Promise<void> {
-    if ((await requireMember(pool, orgId, userId)) !== "owner") throw errors.forbidden();
+  async function requireOwnerBeforeLock(
+    orgId: string,
+    userId: string,
+    targetId: string,
+  ): Promise<void> {
+    if ((await requireMember(pool, orgId, userId)) === "owner") return;
+    await loadMember(pool, orgId, targetId);
+    throw errors.forbidden();
   }
 }
 
@@ -221,7 +229,7 @@ async function requireStillOwner(tx: Tx, orgId: string, userId: string): Promise
 }
 
 /** R45, R46: the target must be a member of this org, else 404. */
-async function loadMember(tx: Tx, orgId: string, targetId: string): Promise<MemberRow> {
+async function loadMember(tx: Queryable, orgId: string, targetId: string): Promise<MemberRow> {
   if (!isUuid(targetId)) throw errors.notFound("Not a member of this organization");
   const { rows } = await tx.query<MemberRow>(
     `SELECT ${MEMBER_COLUMNS}

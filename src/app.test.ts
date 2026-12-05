@@ -47,7 +47,10 @@ describe("app wiring", () => {
   });
 
   it("public routes skip auth (stubs answer 501 until implemented)", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/events" });
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/events/00000000-0000-4000-8000-000000000000/cover",
+    });
     expect(res.statusCode).toBe(501);
     expect(res.json().error.code).toBe("not_implemented");
   });

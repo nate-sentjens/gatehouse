@@ -31,6 +31,7 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 - **Decision:** Event times and sales window times are returned as `YYYY-MM-DDTHH:MM:SSZ`. Other timestamps use millisecond precision with `Z`. Local times are accepted with or without seconds and echoed back as `YYYY-MM-DDTHH:MM`. Input with an offset is rejected. A local time that falls in a DST gap is rejected with 400 `invalid_local_time`. A local time that falls in a DST overlap resolves to the earlier instant.
 - **Consequence:** Responses are predictable for string comparison in tests.
+- **Implementation (F4):** `src/lib/localtime.ts` uses `temporal-polyfill`. A local time is resolved with `disambiguation: "earlier"`. If the resolved wall-clock time differs from the input, the input fell in a DST gap and is rejected with `invalid_local_time`. Time zones must look like IANA names (letters, `/`, `_`, `+`, `-`) and be known to the runtime's tz database. Offset strings such as `+05:00` are rejected even though Temporal accepts them. A PATCH merges the sent fields with the stored local times and zone, then recomputes UTC, so changing only `timezone` keeps the wall-clock times.
 
 ## D6. Inventory accounting (R67, R68, R82)
 
@@ -98,7 +99,7 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 - **Context:** Every `/api/orgs/{orgId}/...` route needs the same rule: non-members get 404 and members without the right role get 403 (R12, R27). The org must also keep at least one owner. R47 says the last-owner 409 applies "also when two owners demote each other at the same moment".
 - **Decision:** `src/lib/orgs.ts` provides `requireMember` (404 for non-members, unknown orgs and non-UUID ids) and `requireOwner` (then 403 for staff). Every org route calls one of them before it parses the body. Every membership change locks the org row (`SELECT ... FOR UPDATE`) and counts owners under that lock. PATCH and DELETE on a member run in this order:
-  1. Before the lock, read the caller's role: 404 if not a member, 403 if not an owner.
+  1. Before the lock, read the caller's role: 404 if not a member. A non-owner then gets 404 if the target is not a member, and 403 otherwise (R13: 404 before 403).
   2. Take the lock and load the target: 404 if not a member.
   3. Parse the body (400).
   4. Apply the last-owner rule: 409 `last_owner`.
@@ -114,3 +115,8 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 - **Context:** Every id is a Postgres `uuid`. A malformed id that reached a query would fail the cast and return a 500.
 - **Decision:** Path params whose names end in `Id` must be UUIDs. Otherwise an `onRequest` hook, which runs after the auth hook, returns 404 `not_found` (`src/http/params.ts`). Ids in JSON bodies use the shared `id` schema, which requires a UUID, and anything else is 400 `validation_error`. As a backstop, `toErrorResponse` maps Postgres class-22 errors (invalid text, too long, out of range, bad dates) to 400 `validation_error`. It maps constraint violations (23505, 23503, 23514, 23P01) to 409, using the spec code for the named constraint (for example `orgs_slug_key` to `slug_taken` and `ticket_types_no_oversell` to `sold_out`) and `invalid_order_state` otherwise. Every other database error is still a generic 500. No SQL text is ever returned.
 - **Consequence:** A missed translation in a handler degrades to a sensible 4xx instead of a 500. Handlers still translate the constraints they expect themselves, so they can return specific messages.
+
+## D20. Event writes lock the event row; cancel lands before its cascade (R51–R54, R68)
+
+- **Decision:** PATCH, publish, cancel and the ticket-type writes run in one transaction that locks the event row with `FOR UPDATE`. A ticket-type PATCH also locks the ticket-type row and checks `quantity >= sold_count + held_count` itself, returning 409 `quantity_below_sold`; the table's check constraint is the backstop. Precedence on these routes is 404 (org, then event), 403 (cancel: staff), 400 (body, times), then 409 (`event_cancelled`, `no_ticket_types`, `quantity_below_sold`). In F4, cancel only sets the status. F12 adds the cascade inside the same transaction.
+- **Consequence:** A publish or edit can't interleave with a cancel, so once a cancel commits, every later change sees `event_cancelled` (R54, R73).

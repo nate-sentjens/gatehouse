@@ -8,19 +8,19 @@ migrations under an advisory lock, and then listens on `:8080`. Background
 work runs in the same process: the order-expiry sweeper (F7) and the webhook
 dispatcher (F11).
 
-| Path                     | Role                                                                                                                                         |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server.ts`          | Entry point: config, DB wait, migrations, listen, graceful shutdown                                                                          |
-| `src/app.ts`             | Builds the Fastify instance: body parsers, multipart, auth hook, error and 404 handlers, `/api` routes                                       |
-| `src/http/errors.ts`     | `AppError`, the spec's error codes, and `toErrorResponse`, which maps every thrown value to `{"error":{"code","message"}}` with no internals |
-| `src/http/auth.ts`       | `onRequest` hook: Bearer token → session lookup (SHA-256 hash, not expired, not revoked)                                                     |
-| `src/http/validation.ts` | `parseBody` / `parseQuery` with strict zod schemas                                                                                           |
-| `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                         |
-| `src/schemas/`           | One strict schema per request body                                                                                                           |
-| `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                     |
-| `src/lib/`               | Helpers: tokens, argon2id password hashing, `user`/`org` serializers, time formatting, org authz (`requireMember`, `requireOwner`)           |
-| `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                         |
-| `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                   |
+| Path                     | Role                                                                                                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`          | Entry point: config, DB wait, migrations, listen, graceful shutdown                                                                                                                                             |
+| `src/app.ts`             | Builds the Fastify instance: body parsers, multipart, auth hook, error and 404 handlers, `/api` routes                                                                                                          |
+| `src/http/errors.ts`     | `AppError`, the spec's error codes, and `toErrorResponse`, which maps every thrown value to `{"error":{"code","message"}}` with no internals                                                                    |
+| `src/http/auth.ts`       | `onRequest` hook: Bearer token → session lookup (SHA-256 hash, not expired, not revoked)                                                                                                                        |
+| `src/http/validation.ts` | `parseBody` / `parseQuery` with strict zod schemas                                                                                                                                                              |
+| `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                                                                                            |
+| `src/schemas/`           | One strict schema per request body                                                                                                                                                                              |
+| `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                                                                                        |
+| `src/lib/`               | Helpers: tokens, argon2id password hashing, `user`/`org` serializers, time formatting, org authz (`requireMember`, `requireOwner`), event/ticket-type views and lookups, DST-aware local times (`localtime.ts`) |
+| `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                                                                                            |
+| `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                                                                                      |
 
 ## Request flow and error precedence
 
@@ -91,6 +91,8 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   target, count owners and apply the last-owner rule, and only then re-check
   that the caller is still an owner. When two owners demote each other at
   once, the second therefore gets 409 `last_owner` (D18).
+- **Event edits vs cancel (R54).** Event and ticket-type writes lock the event
+  row, so a cancel and a publish or edit run one after the other (D20).
 - **One org per slug, one membership per user (R40, R44).** The unique `slug`
   constraint and the `(org_id, user_id)` primary key settle races. A
   `23505` error becomes 409 `slug_taken`, and `ON CONFLICT DO NOTHING` gives
