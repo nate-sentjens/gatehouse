@@ -50,7 +50,7 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/me/tickets`                                        | bearer              | built: `200 {items, next_cursor}`          |
 | GET    | `/api/orgs/{orgId}/orders`                               | owner, staff        | built: `200 {items, next_cursor}`          |
 | POST   | `/api/orgs/{orgId}/orders/{orderId}/refunds`             | owner               | built: `201 {refund, order}`               |
-| GET    | `/api/orgs/{orgId}/ledger`                               | owner               | built: `200 {items, next_cursor, summary}` |
+| GET    | `/api/orgs/{orgId}/ledger`                               | owner, lead         | built: `200 {items, next_cursor, summary}` |
 | POST   | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                                        |
 | DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                                        |
 | GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | 501                                        |
@@ -154,7 +154,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Refunds (F8: R104–R111)
 
-- `POST /api/orgs/{orgId}/orders/{orderId}/refunds` (owner) with header `Idempotency-Key` and body `{ticket_ids: [uuid, ...]}` → `201 {refund: {id, order_id, ticket_ids, amount_cents, created_at}, order}`.
+- `POST /api/orgs/{orgId}/orders/{orderId}/refunds` (owner, or a lead of the order's event: F19, R183) with header `Idempotency-Key` and body `{ticket_ids: [uuid, ...]}` → `201 {refund: {id, order_id, ticket_ids, amount_cents, created_at}, order}`.
   - Precedence: 401 → 404 (not a member, or the order isn't in this org, or the caller can't see the order's event, R176) → 403 (neither the owner nor a lead of the order's event, D27) → 400 (key, body: empty, duplicate or non-uuid ids) → 409 `invalid_order_state` (order not `paid`/`partially_refunded`) → 400 (a ticket not in this order) → 409 `already_refunded` → 409 `ticket_checked_in`. On any failure nothing is refunded.
   - Each ticket pays back `price_paid_cents + tax_cents`; fees are not refunded (R212). The amount is the sum of the tickets' `refunded_cents` (R214). The tickets become `void`, their units go back on sale, one `refund` ledger entry is written, and the order becomes `refunded` (all tickets void) or `partially_refunded`.
   - Idempotent like order creation: keys per user and operation, fingerprint = path + sorted ticket ids; a completed same-key request replays verbatim, a different body → 409 `idempotency_conflict`.
@@ -170,4 +170,4 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Ledger (F8: R112–R115)
 
-- `GET /api/orgs/{orgId}/ledger` (owner; staff → 403) → `200 {items, next_cursor, summary: {gross_cents, refunded_cents, net_cents, fees_cents, tax_cents}}`. Each item is `{id, org_id, order_id, type, amount_cents, created_at}`. `summary` covers the whole org, whatever page is returned. A `payment` entry is the order's `total_cents` (fees and tax included). `fees_cents` and `tax_cents` (R215) are the fees and tax charged and not refunded: a refund returns the tax but keeps the fee; an event cancellation returns both.
+- `GET /api/orgs/{orgId}/ledger` (owner, or a team lead; staff who lead no team → 403) → `200 {items, next_cursor, summary: {gross_cents, refunded_cents, net_cents, fees_cents, tax_cents}}`. Each item is `{id, org_id, order_id, type, amount_cents, created_at}`. For an owner, items and `summary` cover the whole org, whatever page is returned, even if the owner also leads a team. For a lead (not owner, F19: R184, D27), items and all five summary totals cover only entries of events they lead now (team in the subtree of a team where they are `lead`; events with no team are never led); a lead whose teams have no events gets an empty list and a zero summary. A `payment` entry is the order's `total_cents` (fees and tax included). `fees_cents` and `tax_cents` (R215) are the fees and tax charged and not refunded: a refund returns the tax but keeps the fee; an event cancellation returns both.

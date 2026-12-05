@@ -33,6 +33,13 @@ describe("R172–R175: who sees an event", () => {
     expect(canSeeTeam(owner, SPORTS)).toBe(true);
   });
 
+  it("R173: the owner shortcut (no team rows) still sees everything and isn't a lead", () => {
+    const shortcut = scopeOf("owner", []);
+    expect(shortcut.seesAll).toBe(true);
+    expect(canSeeTeam(shortcut, SPORTS)).toBe(true);
+    expect(isLead(shortcut)).toBe(false);
+  });
+
   it("R174: staff in no team see every event", () => {
     expect(canSeeTeam(freeStaff, TORONTO)).toBe(true);
     expect(canSeeTeam(freeStaff, null)).toBe(true);

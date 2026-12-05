@@ -47,6 +47,9 @@ export async function memberScope(
 ): Promise<EventScope | null> {
   const role = await memberRole(db, orgId, userId);
   if (role === null) return null;
+  // R173 (review #8): owners see everything; their teams change nothing, so
+  // skip the team-tree query. Owner checks use `role`, never `led`.
+  if (role === "owner") return scopeOf(role, []);
   const { rows } = await db.query<{ id: string; lead: boolean }>(
     `WITH RECURSIVE sub (id, lead, lvl) AS (
        SELECT team_id, role = 'lead', 1 FROM team_members WHERE org_id = $1 AND user_id = $2

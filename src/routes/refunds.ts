@@ -14,8 +14,15 @@ import {
 } from "../lib/idempotency.js";
 import { lockTicketTypes } from "../lib/inventory.js";
 import { ORDER_COLUMNS, type OrderRow, orderWithTickets } from "../lib/orders.js";
-import { canSeeTeam, eventScope, leadsTeam } from "../lib/access.js";
-import { isUuid, requireOwner } from "../lib/orgs.js";
+import {
+  canSeeTeam,
+  eventScope,
+  isLead,
+  ledEventParams,
+  ledEventSql,
+  leadsTeam,
+} from "../lib/access.js";
+import { isUuid } from "../lib/orgs.js";
 import { refundedAmount } from "../lib/pricing.js";
 import { isoMillis } from "../lib/time.js";
 import { refundBody } from "../schemas/index.js";
@@ -106,23 +113,34 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // R112–R114: owner only; summary always covers the whole org.
+  // R112–R115, R184, D27: owners see the whole org; a lead (not owner) sees
+  // only entries of events they lead now, and every summary total covers the
+  // same entries; staff who lead nothing get 403. One led-event predicate
+  // (access.ts) filters the page, the entry sums and the ticket sums.
   app.get<{ Params: { orgId: string } }>("/orgs/:orgId/ledger", async (req) => {
     const { userId } = caller(req);
     const { orgId } = req.params;
-    await requireOwner(pool, orgId, userId);
+    const access = await eventScope(pool, orgId, userId);
+    if (access.role !== "owner" && !isLead(access)) {
+      throw errors.forbidden("Only owners and team leads can view the ledger");
+    }
     const scope = `ledger:${orgId}`;
     const page = parsePageParams(req.query as Record<string, unknown>, scope, config.cursorSecret);
+    // $2 = whole org (owner), $3 = led team ids.
+    const inScope = `($2::boolean OR ${ledEventSql("e.team_id", 3)})`;
+    const filter = [orgId, access.role === "owner", ...ledEventParams(access)];
     const { rows } = await pool.query<LedgerRow>(
-      `SELECT id, org_id, order_id, type, amount_cents, created_at, seq FROM ledger_entries
-        WHERE org_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
-      [orgId, page.afterSeq, page.limit + 1],
+      `SELECT l.id, l.org_id, l.order_id, l.type, l.amount_cents, l.created_at, l.seq
+         FROM ledger_entries l JOIN orders o ON o.id = l.order_id JOIN events e ON e.id = o.event_id
+        WHERE l.org_id = $1 AND ${inScope} AND l.seq > $4 ORDER BY l.seq LIMIT $5`,
+      [...filter, page.afterSeq, page.limit + 1],
     );
     const { rows: sums } = await pool.query<{ gross: number; refunded: number }>(
-      `SELECT COALESCE(sum(amount_cents) FILTER (WHERE type = 'payment'), 0)::bigint AS gross,
-              COALESCE(sum(amount_cents) FILTER (WHERE type = 'refund'), 0)::bigint AS refunded
-         FROM ledger_entries WHERE org_id = $1`,
-      [orgId],
+      `SELECT COALESCE(sum(l.amount_cents) FILTER (WHERE l.type = 'payment'), 0)::bigint AS gross,
+              COALESCE(sum(l.amount_cents) FILTER (WHERE l.type = 'refund'), 0)::bigint AS refunded
+         FROM ledger_entries l JOIN orders o ON o.id = l.order_id JOIN events e ON e.id = o.event_id
+        WHERE l.org_id = $1 AND ${inScope}`,
+      filter,
     );
     // R215 (D34): fees and tax charged and not refunded. Tickets exist only
     // for paid orders; a refund keeps the fee, an event cancel returns it.
@@ -130,8 +148,8 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
       `SELECT COALESCE(sum(k.fee_cents) FILTER (WHERE k.void_reason IS DISTINCT FROM 'event_cancelled'), 0)::bigint AS fees,
               COALESCE(sum(k.tax_cents) FILTER (WHERE k.status <> 'void'), 0)::bigint AS tax
          FROM tickets k JOIN events e ON e.id = k.event_id
-        WHERE e.org_id = $1 AND k.order_id IS NOT NULL`,
-      [orgId],
+        WHERE e.org_id = $1 AND k.order_id IS NOT NULL AND ${inScope}`,
+      filter,
     );
     const { gross, refunded } = sums[0]!;
     const { fees, tax } = kept[0]!;
