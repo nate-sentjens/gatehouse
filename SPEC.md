@@ -367,6 +367,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | `description` required on event create? | Optional, default `""`; title, timezone, both local times required | Low risk either way; missing title is the likely test |
 | PATCH event re-validation | Merge sent fields with stored ones, recompute UTC from (local, timezone), re-check DST and `ends_at > starts_at` | "PATCH changes only the fields sent" |
 | Editing a published event | Allowed (owner/staff) | Spec only forbids cancelled |
+| Creating or publishing an event whose start is in the past | Allowed (no rule forbids it); ordering is then `sales_closed` | Spec only constrains `ends_at > starts_at`; R73 needs started events |
 | PATCH with empty body | 200, unchanged | Harmless |
 | Ticket type names unique per event? | Not enforced (no 409 code exists). CSV import matches by exact (case-sensitive) name; if several match, row error "ambiguous ticket_type" | No code in the table for duplicates |
 | Price change after sales | Affects new orders only; orders snapshot `unit_price_cents`; refunds use the snapshot | Ledger invariant R115 |
@@ -393,6 +394,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Refund ticket id unknown or from another order | 400 `validation_error` | "A ticket from another order returns 400" |
 | Refund precedence among ticket errors | 400 (foreign/unknown) → 409 `already_refunded` → 409 `ticket_checked_in`, evaluated over all tickets; nothing refunded on any failure | Spec precedence 400 before 409 |
 | Refund of an order not in `{orgId}` | 404 | Tenant isolation |
+| Refund on an order that isn't `paid`/`partially_refunded` | 409 `invalid_order_state` is checked before the `ticket_ids` are validated against the order (a pending order has no tickets to name) | Order state is the first failing condition; exception to 400-before-409 |
 | Event cancellation refunds | One `refund` ledger entry per paid order affected (sum of its non-void tickets' prices), one `order.refunded` per order; order → `refunded`. Pending orders → `cancelled`. Comp tickets voided with no ledger entry. Released inventory does not promote (waitlist cleared). | "with ledger entries and `order.refunded` webhooks" |
 | Checked-in tickets on event cancel | Voided and refunded (if paid) | "checked-in tickets included" |
 | Waitlist join preconditions order | 404 (unknown/unpublished event or ticket type not in event) → 409 `sales_closed` (event started) → 409 `already_on_waitlist` → 409 `not_sold_out` | Spec lists 404/sales_closed first |
@@ -422,6 +424,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | SSRF block at delivery time | Resolve and pin the IP per attempt; blocked → recorded as failed attempt with `status_code: null`, retried per schedule | Counts as "no response" |
 | Blocked ranges | IPv4/IPv6 loopback, RFC 1918, link-local (169.254/16 incl. metadata, fe80::/10), unique-local fc00::/7, 0.0.0.0/8, CGNAT 100.64/10, IPv4-mapped IPv6 of these, `metadata.google.internal` | "loopback, private, link-local or cloud metadata" |
 | Webhook secret format | 32 random bytes, hex | Strong HMAC key |
+| Webhook attempt with no response within 5 s, connection error or blocked IP | Recorded in deliveries with `status_code: null` | "`status_code` (null if there was no response)" |
 | Deleted webhook | Pending retries dropped | Spec silent |
 | Delivery ordering | Not guaranteed across events | Async retries |
 | Members list ordering | By membership creation | Oldest first |

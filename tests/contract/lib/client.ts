@@ -49,5 +49,10 @@ export function expectError(res: Res, status: number, code?: string) {
   expect(res.status, JSON.stringify(res.body)).toBe(status);
   const text = JSON.stringify(res.body ?? "");
   expect(text).not.toMatch(/at .+\(.+:\d+:\d+\)|stack|SQL|syntax error/i);
-  if (code !== undefined) expect(text).toContain(code);
+  // SPEC.md §2.2 (R10): {"error": {"code": "<code>", "message": "<string>"}}
+  expect(res.body, text).toBeTypeOf("object");
+  expect(res.body?.error, text).toBeTypeOf("object");
+  expect(res.body.error.code, text).toBeTypeOf("string");
+  expect(res.body.error.message, text).toBeTypeOf("string");
+  if (code !== undefined) expect(res.body.error.code, text).toBe(code);
 }
