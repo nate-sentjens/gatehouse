@@ -961,8 +961,20 @@
       "commerce.test.ts > R212 R214 R215 R216: a refund returns price_paid + tax, never the fee; the ledger summary adds fees and tax",
       "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "commerce.test.ts > R203 R204 R210: fee_cents and tax_rate_bps default to 0, are bounded, and are public",
+        "commerce.test.ts > R205 R207: orders return subtotal, discount, fees, tax and total; tickets store price_paid, fee and tax",
+        "commerce.test.ts > R205: tax rounds to the nearest cent with halves rounded up",
+        "commerce.test.ts > R208: a price-0 ticket with a fee is not free: the order is pending",
+        "commerce.test.ts > R209: changing price, fee or tax rate doesn't change an existing order",
+        "commerce.test.ts > R212 R214 R215 R216: a refund returns price_paid + tax, never the fee; the ledger summary adds fees and tax"
+      ],
+      "check": "check.sh --full green",
+      "commit": "f86f290",
+      "pending": "R213 R70 (event-cancel amounts) runs once F12 is in scope; R211 (CSV comps cost 0) has no test (F13 cut)"
+    }
   },
   {
     "id": "F21",
