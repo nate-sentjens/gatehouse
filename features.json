@@ -156,8 +156,33 @@
       "orgs.test.ts > R47: two owners removing each other at the same moment leaves one owner",
       "orgs.test.ts > R47: with two owners, one can step down"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "orgs.test.ts > R17: any user can create an org and has exactly one role in it",
+        "orgs.test.ts > R39: POST /api/orgs returns 201 {org}; the creator becomes owner",
+        "orgs.test.ts > R39: create org requires auth and valid fields",
+        "orgs.test.ts > R40: concurrent creates with one slug produce exactly one org",
+        "orgs.test.ts > R40: duplicate slug is 409 slug_taken",
+        "orgs.test.ts > R40: slugs are lowercase letters, digits and hyphens, 3 to 40 characters",
+        "orgs.test.ts > R41: GET /api/orgs lists the caller's orgs, each with the caller's role",
+        "orgs.test.ts > R42: GET /api/orgs/{orgId} returns 200 {org} to members, 404 otherwise",
+        "orgs.test.ts > R43: GET members returns a paginated list of {user, role} to members",
+        "orgs.test.ts > R44: add member validates role and email",
+        "orgs.test.ts > R44: adding an unknown email is 404; an existing member is 409 already_member whatever the role",
+        "orgs.test.ts > R44: concurrent adds of the same user produce exactly one membership",
+        "orgs.test.ts > R44: owner adds a member: 201 {user, role}",
+        "orgs.test.ts > R45: PATCH for a non-member is 404; bad role is 400",
+        "orgs.test.ts > R45: PATCH member role returns 200 {user, role}",
+        "orgs.test.ts > R46: DELETE member returns 204 and removes access",
+        "orgs.test.ts > R47: removing or demoting the last owner is 409 last_owner",
+        "orgs.test.ts > R47: two owners demoting each other at the same moment leaves one owner",
+        "orgs.test.ts > R47: two owners removing each other at the same moment leaves one owner",
+        "orgs.test.ts > R47: with two owners, one can step down"
+      ],
+      "check": "check.sh --full green",
+      "commit": "45f14a8"
+    }
   },
   {
     "id": "F4",
