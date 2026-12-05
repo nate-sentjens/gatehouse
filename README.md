@@ -144,15 +144,18 @@ See `HARNESS.md`.
 | F7 Mock payments, expiry and order cancellation              | R88–R96           | 15             | passing (`54ace64`) |
 | F8 Refunds and ledger                                        | R104–R115         | 25             | passing (`aecebc0`) |
 | F9 Waitlist and promotion on released inventory              | R97, R116–R123    | 18             | not yet             |
-| F10 Check-in and attendee list                               | R124–R128         | 14             | not yet             |
-| F11 Webhooks                                                 | R140–R153         | 23             | not yet             |
+| F10 Check-in and attendee list                               | R124–R128         | 15             | not yet             |
+| F11 Webhooks                                                 | R140–R153         | 25             | not yet             |
 | F12 Event cancellation cascade                               | R69–R73           | 5              | not yet             |
-| F13 Attendee CSV import and export                           | R129–R135         | 13             | not yet             |
+| F13 Attendee CSV import and export                           | R129–R135         | 14             | not yet             |
 | F14 Event cover images                                       | R136–R139         | 8              | not yet             |
 | F15 Non-functional                                           | R154–R156, R158   | 8              | not yet             |
 | F16 Permission matrix across org routes (slice after F4-F13) | R18–R27           | 29             | not yet             |
+| F17 Teams and team membership (delta-1)                      | R159–R171, R187   | 19             | not yet             |
+| F18 Team-scoped event access and event team_id (delta-1)     | R172–R182         | 11             | not yet             |
+| F19 Team lead powers                                         | R183–R186         | 5              | not yet             |
 
-Passing: 7 of 16 features. Generated from
+Passing: 7 of 19 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->

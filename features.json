@@ -601,7 +601,8 @@
       "checkin-attendees.test.ts > R127 R27: outsiders get 404, no token 401",
       "checkin-attendees.test.ts > R127: paginated list of tickets with holder and status, every status included",
       "checkin-attendees.test.ts > R128: % and _ in ?q= are matched literally",
-      "checkin-attendees.test.ts > R128: ?q= matches a case-insensitive substring of name or email"
+      "checkin-attendees.test.ts > R128: ?q= matches a case-insensitive substring of name or email",
+      "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404"
     ],
     "passes": false,
     "evidence": null
@@ -648,7 +649,9 @@
       "webhooks.test.ts > R151: only http and https URLs are accepted",
       "webhooks.test.ts > R152: a host that doesn't resolve is accepted at registration (SPEC \u00a74)",
       "webhooks.test.ts > R152: loopback, private, link-local and metadata addresses are rejected with 400",
-      "webhooks.test.ts > R153: hosts in WEBHOOK_ALLOWED_HOSTS are exempt, matched ignoring case"
+      "webhooks.test.ts > R153: hosts in WEBHOOK_ALLOWED_HOSTS are exempt, matched ignoring case",
+      "teams.test.ts > R185 R140 R141 R142: a lead creates, lists and deletes only their own webhooks",
+      "teams.test.ts > R185 R186 R140: a lead's webhook receives only events they lead; after removal it receives nothing"
     ],
     "passes": false,
     "evidence": null
@@ -698,7 +701,8 @@
       "csv.test.ts > R134/R21: auth \u2014 no token 401, outsider 404, staff 200",
       "csv.test.ts > R134: an event with no tickets exports just the header",
       "csv.test.ts > R134: header, content type, and every ticket in every status",
-      "csv.test.ts > R135: names cannot become spreadsheet formulas"
+      "csv.test.ts > R135: names cannot become spreadsheet formulas",
+      "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404"
     ],
     "passes": false,
     "evidence": null
@@ -792,6 +796,100 @@
       "ticket-types.test.ts > R63/R18: ticket types appear in the org event view after publish",
       "ticket-types.test.ts > R63/R19: staff can create; outsider and other-org members \u2192 404; no token \u2192 401",
       "webhooks.test.ts > R140 R141 R142 R143 R23: staff gets 403, outsiders 404, no token 401"
+    ],
+    "passes": false,
+    "evidence": null
+  },
+  {
+    "id": "F17",
+    "title": "Teams and team membership (delta-1)",
+    "spec_refs": [
+      "R159",
+      "R160",
+      "R161",
+      "R162",
+      "R163",
+      "R164",
+      "R165",
+      "R166",
+      "R167",
+      "R168",
+      "R169",
+      "R170",
+      "R171",
+      "R187"
+    ],
+    "tests": [
+      "teams.test.ts > R159: an owner creates a root team; staff, leads get 403 and outsiders 404",
+      "teams.test.ts > R159: the lead of a team or an ancestor creates child teams; a member gets 403",
+      "teams.test.ts > R160: any org member lists the org's teams with id, name and parent_team_id",
+      "teams.test.ts > R161: the owner renames and re-parents a team; a lead gets 403",
+      "teams.test.ts > R162: the owner deletes an empty team (204) and its memberships; a lead gets 403",
+      "teams.test.ts > R162: deleting a team with child teams or events returns 409 team_not_empty",
+      "teams.test.ts > R163: a sixth level returns 400 team_too_deep, on create and on move",
+      "teams.test.ts > R164: a parent that is the team itself or a descendant returns 400 team_cycle",
+      "teams.test.ts > R164: concurrent moves of A under B and B under A never create a cycle",
+      "teams.test.ts > R165: a team of another org is 404, as a path id or as parent_team_id",
+      "teams.test.ts > R166: any org member lists a team's members as {user, role}",
+      "teams.test.ts > R167: the owner adds a member (201 {team_id, user, role}); a non-member user is 404",
+      "teams.test.ts > R167: a lead adds and removes members in their subtree; a member and staff in no team get 403",
+      "teams.test.ts > R168: a lead can't add a user to their first team, or a user from outside their subtree (403)",
+      "teams.test.ts > R168: a lead can't remove a user, or themselves, from their last team (403); the owner can",
+      "teams.test.ts > R169: a user can be in several teams; adding them again returns 409 already_member whatever the role",
+      "teams.test.ts > R170: removing a user who isn't in the team returns 404",
+      "teams.test.ts > R171: removing a user from the org removes them from all its teams",
+      "teams.test.ts > R168: two leads removing a user from their two teams at once leave them in one"
+    ],
+    "passes": false,
+    "evidence": null
+  },
+  {
+    "id": "F18",
+    "title": "Team-scoped event access and event team_id (delta-1)",
+    "spec_refs": [
+      "R172",
+      "R173",
+      "R174",
+      "R175",
+      "R176",
+      "R177",
+      "R178",
+      "R179",
+      "R180",
+      "R181",
+      "R182"
+    ],
+    "tests": [
+      "teams.test.ts > R179: events carry team_id on org and public routes; null by default",
+      "teams.test.ts > R180: a team_id of another org returns 404 on create and on PATCH",
+      "teams.test.ts > R181: staff in teams create events with no team or a team they cover; staff in no team use any team",
+      "teams.test.ts > R175 R176: a Music member gets 404 for Toronto and Sports events, and sees Music and no-team events",
+      "teams.test.ts > R177: org event and order lists only show events the caller can see",
+      "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404",
+      "teams.test.ts > R174: staff in no team see every event; a member removed from their last team sees all again",
+      "teams.test.ts > R173: an owner who is a member of a team still sees every event",
+      "teams.test.ts > R178: public routes and a buyer's own orders and tickets are not affected by teams",
+      "teams.test.ts > R182: owner or a lead of both teams moves an event; others who can see it get 403",
+      "teams.test.ts > R176: orders of a hidden event are 404 for staff; 403 for staff who can see it"
+    ],
+    "passes": false,
+    "evidence": null
+  },
+  {
+    "id": "F19",
+    "title": "Team lead powers: refunds, ledger, webhooks (delta-1)",
+    "spec_refs": [
+      "R183",
+      "R184",
+      "R185",
+      "R186"
+    ],
+    "tests": [
+      "teams.test.ts > R183: a lead refunds orders of events they lead; 403 for an event they see but don't lead; 404 hidden",
+      "teams.test.ts > R184: a lead's ledger and summary cover only events they lead; the owner's cover the org",
+      "teams.test.ts > R185 R140 R141 R142: a lead creates, lists and deletes only their own webhooks",
+      "teams.test.ts > R185 R186 R140: a lead's webhook receives only events they lead; after removal it receives nothing",
+      "teams.test.ts > R184: staff who lead no team get 403; a lead whose teams have no events gets an empty ledger"
     ],
     "passes": false,
     "evidence": null

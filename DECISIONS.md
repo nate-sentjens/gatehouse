@@ -155,3 +155,47 @@ with the most impact as short ADRs. Each entry says which requirements it touche
   - A refund checks membership, the order's org and the owner role before an idempotent replay, so a caller who lost access can't replay.
   - The sweeper prunes, about once a minute, idempotency keys past 48 h, expired or revoked sessions and login failures older than an hour.
 - **Deferred (README, Known limitations):** a per-IP limit on `/auth/*` (the contract suite registers thousands of users from one address); paying a pending order of a cancelled event (closed by F12's cascade); cursors are signed, not encrypted, so `seq` gaps reveal volume.
+
+## D25. One event-access predicate for teams (delta-1: R172–R178)
+
+- **Context:** Addendum A scopes staff in teams to the events they cover, on every event route and list.
+- **Decision:** One definition, written once: a SQL fragment (recursive CTE over the caller's teams and their subtrees) plus `canSeeEvent(db, orgId, userId, eventId)` built on it. Owners and staff in no team see all; otherwise `team_id IS NULL OR team_id IN subtree(caller's teams)`. "Leads" is the same fragment over teams where the caller is `lead`. Every event-scoped route and every list (org events, org orders, order detail, attendees, CSV, covers, ledger and its summary) uses it. A hidden event is 404.
+- **Consequence:** No route-by-route copies to drift; one place to test and index.
+
+## D26. `team_id` on events: 403 vs 404 (delta-1: R179–R182)
+
+- **Context:** R180 says a `team_id` outside the org is 404; R181/R182 don't say what staff get for a real team they may not use.
+- **Decision:** A well-formed id that isn't a team of this org → 404. A team of the org that the caller may not set (not covered on create, or a move they aren't allowed) → 403 `forbidden`. A malformed id → 400. Sending the current `team_id` is not a change. Order: 404 event → 404 team → 403 → 400 → 409.
+- **Consequence:** Teams are listed to all members anyway, so 403 hides nothing; R13 order holds.
+
+## D27. Leads, owners, ledger and refunds (delta-1: R173, R183, R184)
+
+- **Decision:** Owner rules win over lead rules (an owner who leads still sees the whole ledger). A lead's ledger and summary cover entries whose order's event they lead now, any event status. Staff who are not a lead of any team get 403 on the ledger and refunds; a lead whose teams have no events gets 200 with an empty ledger and a zero summary (Nate, on approval); a lead refunding an event they can see but don't lead gets 403; an event they can't see is 404.
+- **Consequence:** A lead's ledger can change when events move between teams; `summary` always matches the items' filter.
+
+## D28. Webhook scope is fixed at creation (delta-1: R185, R186)
+
+- **Decision:** A webhook records its creator and scope: `org` when an owner creates it, `lead` when a non-owner lead does. A lead-scoped webhook receives an event only if its creator leads that event when it fires. Owners list and delete every webhook in the org; a lead lists and deletes only their own (another's → 404). Managing webhooks needs the owner role or at least one lead membership; otherwise 403. Built with F11.
+- **Consequence:** Demoting an owner doesn't silently narrow existing webhooks; a removed lead's webhooks go quiet, as R186 requires.
+
+## D29. Team management rules and precedence (delta-1: R159–R171)
+
+- **Decision:**
+  - "A team of that subtree" (R168): the user must already be in some team inside the subtree of a team the caller leads that contains the target team. First/last team counts the user's teams in this org.
+  - Create: 404 → 400 malformed parent → 404 parent not of the org → 403 → 400 body → 400 `team_too_deep`.
+  - PATCH/DELETE: 404 → 403 non-owner → 400 body → 404 parent → 400 `team_cycle` → 400 `team_too_deep`; DELETE → 409 `team_not_empty` (child teams or any event).
+  - Add member: 404 team → 403 can't manage → 400 → 404 user not an org member → 403 lead limits → 409 `already_member`.
+  - Remove member: 404 team → 404 not in team → 403 → 403 last team.
+  - Moving a team: new parent's level + moved subtree height ≤ 5.
+- **Consequence:** Mirrors D18 (org members) so the two membership APIs behave alike.
+
+## D30. Team changes serialise on the org row (delta-1)
+
+- **Decision:** Team create/move/delete and team-member add/remove take the org row `FOR UPDATE` and check depth, cycles and first/last team under it. Event create/PATCH with a `team_id` take it `FOR SHARE`, so a team delete can't race a new event into it. `team_not_empty` is checked explicitly under the org lock (child teams, events), never left to the FK; the events→teams FK name is also mapped to `team_not_empty` in the DB-error backstop (D19) (Nate, on approval). Constraints back this up: composite FKs keep a team's parent, an event's team and a team member inside the same org; team memberships cascade from org memberships (R171) and from team delete.
+- **Consequence:** Concurrent moves can't build a cycle or a 6-level tree; two leads can't remove a user from their last two teams at once. Event-route access checks read without locks.
+
+## D31. Passing features kept through delta-1
+
+- **Context:** Addendum A changes the wording of R18, R19, R21–R23, R25, R26, R46, R48–R51, R112, R140–R143. The /spec-delta skill resets `passes` for changed features.
+- **Decision (Nate):** F2–F8 keep `passes: true`: none of their existing tests contradicts the addendum (plain staff and staff in no team behave as before). The new behaviour is tested and tracked under F17 (teams), F18 (team-scoped access) and F19 (lead powers).
+- **Consequence:** Their tests stay in the Stop hook's scope while the delta is built.

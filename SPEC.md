@@ -28,15 +28,15 @@ Quotes in "double quotes" are the original's words.
 
 ### Roles and permissions
 - **R17** "Any user can create an organization." "Within an org, a user has exactly one role: **owner** or **staff**." Non-members are attendees.
-- **R18** View org, its events (including drafts) and orders: owner yes, staff yes, attendee no (404).
-- **R19** Create, edit and publish events and ticket types: owner and staff only.
+- **R18** ~~View org, its events (including drafts) and orders: owner yes, staff yes, attendee no (404).~~ View org, its events (including drafts) and orders: owner yes; staff yes, limited to events they can see (R175–R177); attendee no (404). (changed in delta-1)
+- **R19** ~~Create, edit and publish events and ticket types: owner and staff only.~~ Create, edit and publish events and ticket types: owner and staff only; staff in teams only on events they cover (R175, R181, R182). (changed in delta-1)
 - **R20** Cancel events: owner only (staff → 403 `forbidden`).
-- **R21** Check in tickets, view attendees, import and export CSV, upload covers: owner and staff only.
-- **R22** Issue refunds, view the ledger: owner only (staff → 403).
-- **R23** Manage members and webhooks: owner only (staff → 403).
+- **R21** ~~Check in tickets, view attendees, import and export CSV, upload covers: owner and staff only.~~ Check in tickets, view attendees, import and export CSV, upload covers: owner and staff only; staff in teams only on events they cover (R175, R176). (changed in delta-1)
+- **R22** ~~Issue refunds, view the ledger: owner only (staff → 403).~~ Issue refunds, view the ledger: owner; a team lead too, for events they lead only (R183, R184). Other staff → 403. (changed in delta-1)
+- **R23** ~~Manage members and webhooks: owner only (staff → 403).~~ Manage members: owner only (staff → 403). Manage webhooks: owner; a team lead too, for their own webhooks only (R185). Other staff → 403. (changed in delta-1)
 - **R24** View published events, buy tickets, join waitlists: anyone (any authenticated user for buy/waitlist; no auth for public views).
-- **R25** View an order: own orders, plus (owner/staff) all orders for their org's events. Attendee: own only.
-- **R26** Pay or cancel an order: own only. "Owners and staff can see orders for their org's events, so paying or cancelling one that isn't theirs is a 403. For anyone else it is a 404."
+- **R25** ~~View an order: own orders, plus (owner/staff) all orders for their org's events. Attendee: own only.~~ View an order: own orders, plus (owner/staff) all orders for their org's events that they can see (R176). Attendee: own only. (changed in delta-1)
+- **R26** ~~Pay or cancel an order: own only. "Owners and staff can see orders for their org's events, so paying or cancelling one that isn't theirs is a 403. For anyone else it is a 404."~~ Pay or cancel an order: own only. Owners and staff who can see the order's event get 403 for an order that isn't theirs; staff who can't see the event, and anyone else, get 404 (R176). (changed in delta-1)
 - **R27** "A member forbidden from an action in their own org gets 403 `forbidden`. A non-member gets 404 for anything inside an org."
 - **R28** "There is no way to delete an event. Cancel it instead."
 
@@ -60,14 +60,14 @@ Quotes in "double quotes" are the original's words.
 - **R43** `GET /api/orgs/{orgId}/members` (member) → 200 paginated list of `{user, role}`.
 - **R44** `POST /api/orgs/{orgId}/members` (owner) `{email, role}` → `201 {user, role}`. "requires an existing user with that email, otherwise 404." Already a member → 409 `already_member`, "whatever the role".
 - **R45** `PATCH /api/orgs/{orgId}/members/{userId}` (owner) `{role}` → `200 {user, role}`; user not a member → 404.
-- **R46** `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`; user not a member → 404.
+- **R46** ~~`DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`; user not a member → 404.~~ `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`; user not a member → 404. Also removes the user from all the org's teams (R171). (changed in delta-1)
 - **R47** "An org must always have at least one owner. Removing or demoting the last owner returns 409 `last_owner`, also when two owners demote each other at the same moment."
 
 ### Events
-- **R48** `POST /api/orgs/{orgId}/events` (owner, staff) `{title, description, timezone, starts_at_local, ends_at_local}` → `201 {event}` with status `draft`.
-- **R49** `GET /api/orgs/{orgId}/events` (member) → 200 paginated list, all statuses.
-- **R50** `GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status.
-- **R51** `PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff) — any of the create fields → `200 {event}`. "`PATCH` changes only the fields sent."
+- **R48** ~~`POST /api/orgs/{orgId}/events` (owner, staff) `{title, description, timezone, starts_at_local, ends_at_local}` → `201 {event}` with status `draft`.~~ `POST /api/orgs/{orgId}/events` (owner, staff) `{title, description, timezone, starts_at_local, ends_at_local, team_id?}` → `201 {event}` with status `draft` (team rules: R179–R181). (changed in delta-1)
+- **R49** ~~`GET /api/orgs/{orgId}/events` (member) → 200 paginated list, all statuses.~~ `GET /api/orgs/{orgId}/events` (member) → 200 paginated list, all statuses, only events the caller can see (R177). (changed in delta-1)
+- **R50** ~~`GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status.~~ `GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status; 404 if the caller can't see the event (R176). (changed in delta-1)
+- **R51** ~~`PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff) — any of the create fields → `200 {event}`. "`PATCH` changes only the fields sent."~~ `PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff) — any of the create fields, including `team_id` (R182) → `200 {event}`. "`PATCH` changes only the fields sent." (changed in delta-1)
 - **R52** `POST .../events/{eventId}/publish` (owner, staff) → `200 {event}`. Needs ≥1 ticket type, "otherwise 409 `no_ticket_types`". Already published → 200, no change.
 - **R53** `POST .../events/{eventId}/cancel` (owner only) → `200 {event}` with status `cancelled`.
 - **R54** "Editing, publishing or cancelling a cancelled event, or adding or editing its ticket types, returns 409 `event_cancelled`."
@@ -142,7 +142,7 @@ Quotes in "double quotes" are the original's words.
 - **R111** "Each refund writes one `refund` ledger entry and fires `order.refunded`."
 
 ### Ledger
-- **R112** `GET /api/orgs/{orgId}/ledger` (owner) → `200 {items, next_cursor, summary}`; "`summary` ... always covers the whole org, whatever page is returned."
+- **R112** ~~`GET /api/orgs/{orgId}/ledger` (owner) → `200 {items, next_cursor, summary}`; "`summary` ... always covers the whole org, whatever page is returned."~~ `GET /api/orgs/{orgId}/ledger` (owner, or a team lead) → `200 {items, next_cursor, summary}`. For owners `summary` "always covers the whole org, whatever page is returned"; for a lead (not owner), items and `summary` cover only entries of events they lead (R184). (changed in delta-1)
 - **R113** "Ledger entries are append-only. Nothing ever updates or deletes one."
 - **R114** "`summary` is `{gross_cents, refunded_cents, net_cents}`" — gross = sum of `payment` entries, refunded = sum of `refund` entries, `net_cents = gross_cents - refunded_cents`.
 - **R115** "At any moment, `gross_cents` equals the total of every order that was ever paid, whatever its status now, and `refunded_cents` equals the total price of every ticket voided by a refund or an event cancellation" (checked after concurrent buying and refunding).
@@ -180,10 +180,10 @@ Quotes in "double quotes" are the original's words.
 - **R139** "Event objects include `cover_url`, which is null when there is no cover."
 
 ### Webhooks
-- **R140** `POST /api/orgs/{orgId}/webhooks` (owner) `{url, events: [...]}` → `201 {webhook, secret}`. "The secret is shown only here."
-- **R141** `GET /api/orgs/{orgId}/webhooks` (owner) → 200 paginated list, without secrets.
-- **R142** `DELETE /api/orgs/{orgId}/webhooks/{webhookId}` (owner) → `204`.
-- **R143** `GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries` (owner) → 200 paginated list of attempts, "each with `status_code` (null if there was no response) and `created_at`".
+- **R140** ~~`POST /api/orgs/{orgId}/webhooks` (owner) `{url, events: [...]}` → `201 {webhook, secret}`. "The secret is shown only here."~~ `POST /api/orgs/{orgId}/webhooks` (owner, or a team lead) `{url, events: [...]}` → `201 {webhook, secret}`. "The secret is shown only here." A lead's webhook is scoped to that lead (R185). (changed in delta-1)
+- **R141** ~~`GET /api/orgs/{orgId}/webhooks` (owner) → 200 paginated list, without secrets.~~ `GET /api/orgs/{orgId}/webhooks` (owner, or a team lead) → 200 paginated list, without secrets. A lead (not owner) sees only their own webhooks (R185). (changed in delta-1)
+- **R142** ~~`DELETE /api/orgs/{orgId}/webhooks/{webhookId}` (owner) → `204`.~~ `DELETE /api/orgs/{orgId}/webhooks/{webhookId}` (owner, or the lead who owns it) → `204`. Another lead's webhook → 404 (R185). (changed in delta-1)
+- **R143** ~~`GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries` (owner) → 200 paginated list of attempts, "each with `status_code` (null if there was no response) and `created_at`".~~ `GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries` (owner, or the lead who owns it) → 200 paginated list of attempts, "each with `status_code` (null if there was no response) and `created_at`". (changed in delta-1)
 - **R144** Event types: `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled`.
 - **R145** "Delivered as `POST` with a JSON body: `{"id", "type", "created_at", "data"}`. `id` is unique per event and is the same on every retry."
 - **R146** "`data` holds the objects the API returns for that resource, such as `{"order": {...}}`. Ticket codes are never sent in webhooks."
@@ -194,6 +194,42 @@ Quotes in "double quotes" are the original's words.
 - **R151** "Only `http` and `https` URLs are accepted."
 - **R152** "URLs whose host resolves to any loopback, private, link-local or cloud metadata address are rejected with 400, both when registering and at delivery time."
 - **R153** "The one exception is hostnames listed in `WEBHOOK_ALLOWED_HOSTS`, matched exactly and ignoring case."
+
+### Teams (delta-1)
+Source: `spec/delta-1.md` (verbatim). Everything above still applies unless changed here.
+- **R159** (delta-1) `POST /api/orgs/{orgId}/teams` `{name, parent_team_id?}` → `201 {team}`. "Only org owners can create root teams (no `parent_team_id`). The lead of a team, or of any of its ancestors, can create child teams under it." Anyone else in the org → 403.
+- **R160** (delta-1) `GET /api/orgs/{orgId}/teams` (any member) → 200 paginated list of teams, "each with `id`, `name` and `parent_team_id`".
+- **R161** (delta-1) `PATCH /api/orgs/{orgId}/teams/{teamId}` (owner) `{name, parent_team_id}` ("either, or both") → `200 {team}`.
+- **R162** (delta-1) `DELETE /api/orgs/{orgId}/teams/{teamId}` (owner) → `204`. "Deleting a team with child teams or events returns 409 `team_not_empty`." "Deleting a team removes its memberships."
+- **R163** (delta-1) "A root team is level 1. Teams nest up to 5 levels deep. Creating or moving a team so that any team would be deeper returns 400 `team_too_deep`."
+- **R164** (delta-1) "Setting a parent that is the team itself or one of its descendants returns 400 `team_cycle`."
+- **R165** (delta-1) "Teams of other orgs are 404" (as `{teamId}` or `parent_team_id`). "Staff without the right to manage a team get 403."
+- **R166** (delta-1) `GET /api/orgs/{orgId}/teams/{teamId}/members` (any member) → 200 paginated list of `{user, role}`.
+- **R167** (delta-1) `POST /api/orgs/{orgId}/teams/{teamId}/members` `{user_id, role}` (`lead`|`member`) → `201 {team_id, user, role}`. "Org owners can add and remove team members anywhere. A lead can add and remove members and leads in any team in their subtree." "A user must already be an org member to join a team. Otherwise 404."
+- **R168** (delta-1) "a lead can only add users who are already in a team of that subtree. Only an org owner can add a user to their first team, or remove a user from their last team. A lead who tries either gets 403. This applies to leads removing themselves too."
+- **R169** (delta-1) "A user can belong to several teams, with one role in each. Adding someone already in that team returns 409 `already_member`, whatever the role."
+- **R170** (delta-1) `DELETE /api/orgs/{orgId}/teams/{teamId}/members/{userId}` (owner; lead per R167, R168) → `204`. "Removing someone who isn't in it returns 404."
+- **R171** (delta-1) "Removing a user from the org removes them from all its teams."
+
+### Team-scoped event access (delta-1)
+- **R172** (delta-1) Definitions: a team's **subtree** is "the team itself plus all of its descendants". A user **covers** an event "if the event has no team, or if its team is in the subtree of any team the user belongs to". A user **leads** an event "if its team is in the subtree of a team where they are `lead`. Nobody leads an event that has no team."
+- **R173** (delta-1) "Org owners keep full access to everything, as before. Owners can also belong to teams, which changes nothing for them."
+- **R174** (delta-1) "Org staff who belong to **no** team keep their current access to every event in the org." "A team `member` has the same event access as org staff, limited by rule 4." "When a staff member leaves their last team, rule 3 applies again."
+- **R175** (delta-1) "Org staff who belong to **at least one** team can only see and manage events they cover." "Access never flows up or sideways. A member of `Toronto > Music` cannot see events owned by `Toronto` or `Toronto > Sports`."
+- **R176** (delta-1) "Events a staff member can't see are 404 for them, not 403, on every route that takes an event or something inside it (orders, tickets, check-in, attendees, CSV, covers)."
+- **R177** (delta-1) "Event lists, attendee lists, order lists, the ledger and CSV exports are all filtered by the same rule."
+- **R178** (delta-1) "Public routes, and buyers' access to their own orders and tickets, are not affected by teams."
+- **R179** (delta-1) "Events gain an optional `team_id`, settable on create and update, and returned on every event object. A null `team_id` means the event belongs to no team."
+- **R180** (delta-1) "`team_id` must be a team of the same org, otherwise 404."
+- **R181** (delta-1) "On create, staff in teams can set `team_id` to no team or to any team whose events they would cover. Staff in no team can set any team of the org."
+- **R182** (delta-1) "Changing an existing event's `team_id` needs one of these: the org owner role, or leading the event's current team **and** the new team. Leads can't move an event to no team. Anyone else gets 403 if they can see the event."
+
+### Team leads (delta-1)
+- **R183** (delta-1) "A lead can refund orders for events they lead, using the existing refunds route."
+- **R184** (delta-1) "A lead can view the ledger. It only contains entries for events they lead, and `summary` covers the same entries."
+- **R185** (delta-1) "A lead can create, list and delete webhooks, using the existing webhook routes. A lead's webhook belongs to that lead: it only receives events for events the lead leads when the event fires, and the lead only sees and deletes their own webhooks. Webhooks created by an org owner receive everything, as before."
+- **R186** (delta-1) "A lead whose team membership is removed keeps their webhooks, which receive nothing until they lead events again."
+- **R187** (delta-1) New error codes: 400 `team_too_deep`, `team_cycle`; 409 `team_not_empty`, `already_member` (§2.2).
 
 ### Non-functional and submission
 - **R154** "Under 50 concurrent clients, p95 latency stays under 500 ms on reads and order creation", on an org with 100 events, 10,000 tickets, 5,000 ledger entries: public event list and detail, order detail, org order list, attendee list, ledger, order creation; lists at default `limit`.
@@ -225,10 +261,10 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | R44 | POST | `/api/orgs/{orgId}/members` | owner | `email` str req, `role` `owner`\|`staff` req | `201 {user, role}` | 403 staff; 404 no such user; 400; 409 `already_member` |
 | R45 | PATCH | `/api/orgs/{orgId}/members/{userId}` | owner | `role` `owner`\|`staff` req | `200 {user, role}` | 403; 404 not a member; 400; 409 `last_owner` |
 | R46 | DELETE | `/api/orgs/{orgId}/members/{userId}` | owner | — | `204` | 403; 404 not a member; 409 `last_owner` |
-| R48 | POST | `/api/orgs/{orgId}/events` | o/s | `title` str, `description` str, `timezone` IANA str, `starts_at_local`, `ends_at_local` (`YYYY-MM-DDTHH:MM`, no offset) | `201 {event}` status `draft` | 400 `validation_error` / `invalid_local_time` |
+| R48 | POST | `/api/orgs/{orgId}/events` | o/s | `title` str, `description` str, `timezone` IANA str, `starts_at_local`, `ends_at_local` (`YYYY-MM-DDTHH:MM`, no offset), `team_id` str\|null opt (delta-1) | `201 {event}` status `draft` | 404 `team_id` not a team of the org; 403 team not covered (R181); 400 `validation_error` / `invalid_local_time` |
 | R49 | GET | `/api/orgs/{orgId}/events` | member | `limit`, `cursor` | `200 {items:[event], next_cursor}` (all statuses) | 404 |
 | R50 | GET | `/api/orgs/{orgId}/events/{eventId}` | member | — | `200 {event, ticket_types}` | 404 |
-| R51 | PATCH | `/api/orgs/{orgId}/events/{eventId}` | o/s | any subset of create fields | `200 {event}` | 404; 400 `validation_error`/`invalid_local_time`; 409 `event_cancelled` |
+| R51 | PATCH | `/api/orgs/{orgId}/events/{eventId}` | o/s | any subset of create fields, incl. `team_id` (delta-1) | `200 {event}` | 404 (event hidden, R176; `team_id` not of the org); 403 move not allowed (R182); 400 `validation_error`/`invalid_local_time`; 409 `event_cancelled` |
 | R52 | POST | `/api/orgs/{orgId}/events/{eventId}/publish` | o/s | — | `200 {event}` status `published` (idempotent) | 404; 409 `no_ticket_types`, `event_cancelled` |
 | R53 | POST | `/api/orgs/{orgId}/events/{eventId}/cancel` | owner | — | `200 {event}` status `cancelled` | 404; 403 staff; 409 `event_cancelled` |
 | R63 | POST | `/api/orgs/{orgId}/events/{eventId}/ticket-types` | o/s | `name` str req, `price_cents` int 0–100000000 req, `quantity` int 1–1000000 req, `max_per_order` int 1–1000 opt (default 10), `sales_start` UTC ts opt, `sales_end` UTC ts opt | `201 {ticket_type}` | 404; 400; 409 `event_cancelled` |
@@ -243,7 +279,7 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | R100 | GET | `/api/me/tickets` | auth | `limit`, `cursor` | `200 {items:[ticket], next_cursor}` | 400 |
 | R101 | GET | `/api/orgs/{orgId}/orders` | o/s | `limit`, `cursor` | `200 {items:[order], next_cursor}` | 404 |
 | R104 | POST | `/api/orgs/{orgId}/orders/{orderId}/refunds` | owner | header `Idempotency-Key` req; `ticket_ids` str[] req non-empty | `201 {refund, order}` | 404; 403 staff; 400 (ticket not in order); 409 `invalid_order_state`, `already_refunded`, `ticket_checked_in`, `idempotency_conflict` |
-| R112 | GET | `/api/orgs/{orgId}/ledger` | owner | `limit`, `cursor` | `200 {items:[ledger_entry], next_cursor, summary:{gross_cents, refunded_cents, net_cents}}` | 404; 403 staff |
+| R112 | GET | `/api/orgs/{orgId}/ledger` | owner, lead (delta-1) | `limit`, `cursor` | `200 {items:[ledger_entry], next_cursor, summary:{gross_cents, refunded_cents, net_cents}}`; a lead sees entries of events they lead (R184) | 404; 403 staff who lead nothing |
 | R116 | POST | `/api/events/{eventId}/ticket-types/{ttId}/waitlist` | auth | — | `201 {position}` | 404 unpublished/unknown; 409 `sales_closed`, `not_sold_out`, `already_on_waitlist` |
 | R118 | DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist` | auth | — | `204` | 404 not on list |
 | R119 | GET | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me` | auth | — | `200 {position}` | 404 not on list |
@@ -253,10 +289,17 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | R134 | GET | `/api/orgs/{orgId}/events/{eventId}/attendees.csv` | o/s | — | `200` `text/csv`: `ticket_id,email,name,ticket_type,status,checked_in_at` | 404 |
 | R136 | PUT | `/api/orgs/{orgId}/events/{eventId}/cover` | o/s | `multipart/form-data`, field `file` (PNG/JPEG by magic bytes) | `200 {cover_url}` | 404; 400 `unsupported_media_type`; 413 `payload_too_large` |
 | R138 | GET | `/api/events/{eventId}/cover` | none | — | `200` image bytes, `Content-Type: image/png`\|`image/jpeg` | 404 |
-| R140 | POST | `/api/orgs/{orgId}/webhooks` | owner | `url` str req (http/https), `events` str[] req (from R144) | `201 {webhook, secret}` | 404; 403 staff; 400 |
-| R141 | GET | `/api/orgs/{orgId}/webhooks` | owner | `limit`, `cursor` | `200 {items:[webhook], next_cursor}` (no secrets) | 404; 403 |
-| R142 | DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}` | owner | — | `204` | 404; 403 |
-| R143 | GET | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries` | owner | `limit`, `cursor` | `200 {items:[{…, status_code: int\|null, created_at}], next_cursor}` | 404; 403 |
+| R140 | POST | `/api/orgs/{orgId}/webhooks` | owner, lead (delta-1) | `url` str req (http/https), `events` str[] req (from R144) | `201 {webhook, secret}` | 404; 403 staff; 400 |
+| R141 | GET | `/api/orgs/{orgId}/webhooks` | owner, lead (delta-1) | `limit`, `cursor` | `200 {items:[webhook], next_cursor}` (no secrets) | 404; 403 |
+| R142 | DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}` | owner, owning lead (delta-1) | — | `204` | 404; 403 |
+| R143 | GET | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries` | owner, owning lead (delta-1) | `limit`, `cursor` | `200 {items:[{…, status_code: int\|null, created_at}], next_cursor}` | 404; 403 |
+| R159 | POST | `/api/orgs/{orgId}/teams` | owner (root); lead of parent or an ancestor (child) (delta-1) | `name` str req, `parent_team_id` str\|null opt | `201 {team}` | 404 parent not a team of the org; 403; 400 `validation_error`, `team_too_deep` |
+| R160 | GET | `/api/orgs/{orgId}/teams` | member (delta-1) | `limit`, `cursor` | `200 {items:[team], next_cursor}` | 404 |
+| R161 | PATCH | `/api/orgs/{orgId}/teams/{teamId}` | owner (delta-1) | `name` str, `parent_team_id` str\|null (≥1 of them) | `200 {team}` | 404 team/parent not of the org; 403; 400 `validation_error`, `team_cycle`, `team_too_deep` |
+| R162 | DELETE | `/api/orgs/{orgId}/teams/{teamId}` | owner (delta-1) | — | `204` | 404; 403; 409 `team_not_empty` |
+| R166 | GET | `/api/orgs/{orgId}/teams/{teamId}/members` | member (delta-1) | `limit`, `cursor` | `200 {items:[{user, role}], next_cursor}` | 404 |
+| R167 | POST | `/api/orgs/{orgId}/teams/{teamId}/members` | owner; lead of the team or an ancestor (delta-1) | `user_id` str req, `role` `lead`\|`member` req | `201 {team_id, user, role}` | 404 team; 404 user not an org member; 403 (R168); 400; 409 `already_member` |
+| R170 | DELETE | `/api/orgs/{orgId}/teams/{teamId}/members/{userId}` | owner; lead of the team or an ancestor (delta-1) | — | `204` | 404 team; 404 user not in the team; 403 (R168) |
 
 ### 2.2 Error body and codes (R10, R11, R13)
 - Shape, exactly: `{"error": {"code": "<code>", "message": "<string>"}}`. No other top-level keys required; we may add `error.details` (field list) on `validation_error` only.
@@ -264,12 +307,12 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 
 | Status | Codes |
 |---|---|
-| 400 | `validation_error`, `invalid_local_time`, `invalid_card`, `max_per_order_exceeded`, `unsupported_media_type` |
+| 400 | `validation_error`, `invalid_local_time`, `invalid_card`, `max_per_order_exceeded`, `unsupported_media_type`, `team_too_deep` (delta-1), `team_cycle` (delta-1) |
 | 401 | `unauthenticated` |
 | 402 | `payment_declined` |
 | 403 | `forbidden` |
 | 404 | `not_found` |
-| 409 | `email_taken`, `slug_taken`, `already_member`, `last_owner`, `no_ticket_types`, `event_cancelled`, `quantity_below_sold`, `sold_out`, `sales_closed`, `idempotency_conflict`, `invalid_order_state`, `already_refunded`, `ticket_checked_in`, `not_sold_out`, `already_on_waitlist`, `already_checked_in`, `ticket_void` |
+| 409 | `email_taken`, `slug_taken`, `already_member`, `last_owner`, `no_ticket_types`, `event_cancelled`, `quantity_below_sold`, `sold_out`, `sales_closed`, `idempotency_conflict`, `invalid_order_state`, `already_refunded`, `ticket_checked_in`, `not_sold_out`, `already_on_waitlist`, `already_checked_in`, `ticket_void`, `team_not_empty` (delta-1) (`already_member` also for team membership) |
 | 413 | `payload_too_large` |
 | 429 | `rate_limited` |
 
@@ -281,14 +324,14 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 - **Local times**: `starts_at_local`, `ends_at_local` as `YYYY-MM-DDTHH:MM` (no offset).
 - **Money**: integer cents (`price_cents`, `total_cents`, `amount_cents`, `gross_cents`, `refunded_cents`, `net_cents`).
 - **Field casing**: `snake_case` everywhere, exactly as listed: `starts_at_local`, `ends_at_local`, `starts_at`, `ends_at`, `cover_url`, `ticket_types`, `ticket_type_id`, `price_cents`, `max_per_order`, `sales_start`, `sales_end`, `remaining`, `total_cents`, `expires_at`, `card_last4`, `holder_email`, `checked_in_at`, `ticket_ids`, `next_cursor`, `gross_cents`, `refunded_cents`, `net_cents`, `amount_cents`, `created_at`, `status_code`, `imported`, `errors`, `row`, `reason`, `position`.
-- **Enums**: role `owner`|`staff`; event status `draft`|`published`|`cancelled`; order status `pending`|`paid`|`cancelled`|`expired`|`partially_refunded`|`refunded`; ticket status `valid`|`void`|`checked_in`; ledger type `payment`|`refund`; webhook types per R144.
+- **Enums**: role `owner`|`staff`; team role `lead`|`member` (delta-1); event status `draft`|`published`|`cancelled`; order status `pending`|`paid`|`cancelled`|`expired`|`partially_refunded`|`refunded`; ticket status `valid`|`void`|`checked_in`; ledger type `payment`|`refund`; webhook types per R144.
 - **Mock cards**: `4242424242424242` → success; `4000000000000002` → 402 `payment_declined`; anything else → 400 `invalid_card`.
 - **Health body**: exactly `{"status":"ok"}`.
 
 ### 2.4 Lists and pagination (R14–R16)
 - Params: `limit` (default **50**, max **100**, >100 clamps to 100, <1 → 400), `cursor` (opaque, server-issued; foreign/garbled → 400).
 - Response: `{"items": [...], "next_cursor": "<string>" | null}`; ledger adds `summary`.
-- Ordering: **oldest first** (by creation, tiebreak by id) for every list: `GET /api/orgs`, members, org events, public events, me/orders, me/tickets, org orders, ledger, attendees, webhooks, deliveries.
+- Ordering: **oldest first** (by creation, tiebreak by id) for every list: `GET /api/orgs`, members, org events, public events, me/orders, me/tickets, org orders, ledger, attendees, webhooks, deliveries, teams, team members (delta-1).
 
 ### 2.5 Defaults and limits
 - `max_per_order` default **10**; range 1–1,000.
@@ -303,7 +346,9 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 ### 2.6 Object shapes (decision; field names from the spec are fixed, extras are ours)
 - `user`: `id, email, name, created_at` (never password hash or token).
 - `org`: `id, name, slug, created_at`; in `GET /api/orgs` items also `role`.
-- `event`: `id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at`.
+- `event`: `id, org_id, team_id (delta-1; null = no team), title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at`. `team_id` also on public routes (R179).
+- `team` (delta-1): `id, org_id, name, parent_team_id (null for a root team), created_at`.
+- team member (delta-1): `{user, role}` in lists; `{team_id, user, role}` from POST.
 - `ticket_type`: `id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, remaining, created_at`.
 - `order`: `id, user_id, event_id, items:[{ticket_type_id, quantity, unit_price_cents}], total_cents, status, expires_at, card_last4, created_at`.
 - `ticket`: `id, order_id (null for comp), ticket_type_id, event_id, holder_email, holder_name, code, status, checked_in_at, created_at`.
@@ -337,6 +382,10 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Each released unit promotes exactly one waitlisted user; released units go public only when the waitlist is empty | R120, R122, R123 | Concurrent releases (expiry + cancel + refund) |
 | One logical webhook delivery per (triggering action, webhook), across restarts | R150 | Concurrent triggers, crash between commit and send |
 | Event cancel cascade is atomic and permanent | R69–R73 | Cancel racing orders, payments, check-ins |
+| Team tree: no cycles, depth ≤ 5, parent and child in the same org (delta-1) | R163, R164, R165 | Two concurrent moves/creates that are each valid alone |
+| A user is in a team only while an org member; one role per (team, user) (delta-1) | R167, R169, R171 | Add-to-team racing removal from the org; concurrent adds |
+| Only an owner moves a user into their first team or out of their last (delta-1) | R168 | Two leads removing the same user from two different teams at once |
+| An event's team is a team of its org; a team with events or children can't be deleted (delta-1) | R162, R180 | Team delete racing event create/move or child-team create |
 
 ---
 
@@ -440,6 +489,27 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Overload (DB pool exhausted, statement timeout) | 503 `service_unavailable` in the error shape with `Retry-After: 1`; never a hang or 500 (D21) | R154 "correctness under load"; the spec's code list has no overload code |
 | Expiry checked after waiting on a lock | Compared with the wall clock after the lock (`clock_timestamp()`), not the transaction start (D22) | R95 "even if the order still shows `pending`" |
 | Total tickets in one order | At most 1,000 units across all lines (the largest `max_per_order`); more → 400 `validation_error`, checked after `max_per_order_exceeded` (D24) | Bounds ticket rows and stored replays per request |
+| Who "can see" an event (delta-1) | Org owner: every event. Staff with no team membership in the org: every event. Otherwise: events with `team_id` null or in the subtree of a team they belong to. Evaluated per request from current data; one predicate for every route and list (D25) | R172–R178 |
+| Staff in teams set a `team_id` on create that is a team of the org but not one they cover (delta-1) | 403 `forbidden`; 404 only when the id isn't a team of this org (D26) | The team exists and is visible in `GET .../teams`, so hiding it gains nothing; R13 404 → 403 |
+| Event create/PATCH precedence with `team_id` (delta-1) | 404 event hidden or unknown → 404 well-formed `team_id` not a team of the org → 403 (not covered on create; move not allowed, R182) → 400 body (a malformed `team_id` is 400) → 409 `event_cancelled` (D26) | R13; R180 says "otherwise 404" |
+| PATCH sending the event's current `team_id` (delta-1) | Not a change; allowed for anyone who may edit the event (D26) | "Changing an existing event's `team_id`" |
+| Staff in no team moving an event to a team (delta-1) | 403: only owners, or leads of both teams, may change `team_id` | R182 lists the only two ways |
+| Owner who also leads a team (delta-1) | Owner rules win: whole-org ledger, org-wide webhooks (D27) | R173 "changes nothing for them" |
+| Which ledger entries a lead sees (delta-1) | Entries whose order's event they lead now (current `team_id`, current lead memberships), any event status; `summary` over the same set. Staff who lead nothing → 403 (D27) | R184 |
+| Refund by a lead (delta-1) | Event they lead → allowed; event they can see but don't lead → 403; event they can't see → 404 (D27) | R183, R176 |
+| Webhook scope (delta-1) | Fixed at creation: created by an owner → org-wide; created by a non-owner lead → lead-scoped, filtered at fire time by the creator's current leads. Owners list and delete every webhook in the org, leads' included. A lead sees and deletes only their own; another lead's → 404. Managing webhooks needs the owner role or ≥1 lead membership now, else 403 (D28) | R185, R186, R173 |
+| "a team of that subtree" for a lead adding a user (delta-1) | The user must already be in some team inside the subtree of a team the caller leads that contains the target team (D29) | R168 |
+| First / last team (delta-1) | Counted over the user's teams in this org (D29) | R168 |
+| Team create precedence (delta-1) | 404 caller not a member → 400 malformed `parent_team_id` → 404 parent not a team of the org → 403 (root by non-owner; child by someone not leading the parent or an ancestor) → 400 body → 400 `team_too_deep` (D29) | R13, R159, R165 |
+| Team PATCH/DELETE precedence (delta-1) | 404 team → 403 non-owner → 400 body (empty body → 400) → 404 parent not of the org → 400 `team_cycle` → 400 `team_too_deep`; DELETE: 404 → 403 → 409 `team_not_empty` (D29) | Parent lookup needs a valid body, as D18 |
+| Team member add precedence (delta-1) | 404 team → 403 caller can't manage this team (not owner, not lead of it or an ancestor) → 400 body → 404 user not an org member → 403 lead limits (R168) → 409 `already_member` (D29) | R13, D18 |
+| Team member remove precedence (delta-1) | 404 team → 404 user not in the team → 403 caller can't manage this team → 403 last team (lead) (D29) | Same as member PATCH/DELETE (P3) |
+| Team name (delta-1) | String 1–200 chars, not unique, same rules as an event title | Input validation |
+| Moving a team (delta-1) | New parent's level + height of the moved subtree ≤ 5, else `team_too_deep`; `parent_team_id: null` makes it a root | R163 "any team would be deeper" |
+| `team_not_empty` (delta-1) | Any child team, or any event with that `team_id` in any status | R162 |
+| Team lists (delta-1) | `GET .../teams` and team members: every member of the org sees every team, oldest first, not filtered by coverage | Spec: "Any org member" |
+| Orders of hidden events (delta-1) | `GET /api/orders/{id}`: buyer always; else an org member who can see the event; else 404. Pay/cancel: buyer; org member who can see the event → 403; else 404 | R25, R26, R176, R178 |
+| Concurrency of team changes (delta-1) | Team create/move/delete and team-member add/remove lock the org row (`FOR UPDATE`); event create/PATCH with a `team_id` takes the org row `FOR SHARE`. Access checks on other routes read without locks (D30) | Cycles, depth, first/last team, delete vs new event |
 
 ---
 

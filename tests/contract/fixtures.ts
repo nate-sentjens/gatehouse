@@ -292,3 +292,27 @@ export async function newWebhook(orgId: string, token: string, url: string, even
   expectStatus(res, 201);
   return res.body as { webhook: any; secret: string };
 }
+
+// ---------------------------------------------------------------- teams (delta-1)
+
+// delta-1: create a team (R159); parent omitted = root team (owner only).
+export async function newTeam(orgId: string, token: string, parentTeamId?: string | null, name = uniq("team")) {
+  const body: Record<string, unknown> = { name };
+  if (parentTeamId !== undefined) body.parent_team_id = parentTeamId;
+  const res = await post(`/api/orgs/${orgId}/teams`, body, token);
+  expectStatus(res, 201);
+  return res.body.team;
+}
+
+// delta-1: add a user to a team (R167).
+export async function addTeamMember(
+  orgId: string,
+  teamId: string,
+  token: string,
+  userId: string,
+  role: "lead" | "member",
+) {
+  const res = await post(`/api/orgs/${orgId}/teams/${teamId}/members`, { user_id: userId, role }, token);
+  expectStatus(res, 201);
+  return res.body;
+}
