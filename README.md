@@ -135,9 +135,7 @@ migrations/        SQL schema; constraints enforce the invariants
   sweeper; a deadlock is retried 3 times before a 500.
 - A ticket transferred to an email with no account goes to whoever registers that email first (registration has no email verification; R231, R235, D36).
 - A NUL or control character in a request header (e.g. `Idempotency-Key`) is rejected by Node's HTTP parser before the app sees it: 400 with Node's default body (or a closed connection), not the spec's error shape (R10, R157).
-- Security review deferrals for F22 (seats, D35): an order's seat labels are checked against
-  the database before `max_per_order` rejects an oversized order, so a large seat list costs
-  one wasted query before its 400. A seat whose pending order has expired but is locked by a
+- Security review deferral for F22 (seats, D35): a seat whose pending order has expired but is locked by a
   concurrent pay or cancel shows `available` on the seat map while ordering it returns 409
   `seat_unavailable` until the sweeper releases it (about a second). No seat is ever held or
   sold twice.
@@ -145,11 +143,6 @@ migrations/        SQL schema; constraints enforce the invariants
   a ticket checked in or refunded while a large export runs can show either status.
 - Seat-waitlist (R228) and seated CSV import rows (R229) have no contract test (tests were
   locked); both were checked against the running stack with a scratch test before commit.
-- Red-team lows (`docs/SECURITY.md`): a webhook URL naming `metadata.google.internal.` with
-  a trailing dot passes the name check at registration (the delivery-time address check
-  still blocks the metadata IP); the documentation ranges 192.0.2.0/24, 198.51.100.0/24,
-  203.0.113.0/24 and 2001:db8::/32 aren't on the blocklist; a promo `amount` is capped at
-  100,000,000 cents (the `price_cents` cap; SPEC sets no maximum).
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 

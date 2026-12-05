@@ -42,7 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webhookRetryBaseSeconds: intVar(env, "WEBHOOK_RETRY_BASE_SECONDS", 2, 0),
     webhookAllowedHosts: (env.WEBHOOK_ALLOWED_HOSTS ?? "")
       .split(",")
-      .map((h) => h.trim().toLowerCase())
+      .map((h) => h.trim().toLowerCase().replace(/\.+$/, ""))
       .filter((h) => h.length > 0),
     dbPoolMax: intVar(env, "DB_POOL_MAX", 20, 1),
     dbPoolWaitMs: intVar(env, "DB_POOL_WAIT_MS", 3000, 1),

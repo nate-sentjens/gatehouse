@@ -17,8 +17,11 @@ for (const [net, prefix] of [
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
+  ["192.0.2.0", 24], // documentation (TEST-NET-1)
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
+  ["198.51.100.0", 24], // TEST-NET-2
+  ["203.0.113.0", 24], // TEST-NET-3
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
 ] as const) {
@@ -32,6 +35,7 @@ for (const [net, prefix] of [
   ["100::", 64], // discard
   ["2001::", 32], // Teredo
   ["2002::", 16], // 6to4 (embeds an IPv4 address)
+  ["2001:db8::", 32], // documentation
   ["fec0::", 10], // deprecated site-local
   ["fe80::", 10],
   ["fc00::", 7],
@@ -70,7 +74,12 @@ export function parseWebhookUrl(raw: string, allowedHosts: string[]): WebhookTar
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.username || url.password) return null;
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  // Trailing dots name the same host (`localhost.`, `metadata.google.internal.`):
+  // strip them so the blocked-name, `.localhost` and allowlist checks see one form.
+  const host = url.hostname
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase()
+    .replace(/\.+$/, "");
   if (host === "") return null;
   return { url, host, allowed: allowedHosts.includes(host) };
 }

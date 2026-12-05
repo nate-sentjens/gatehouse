@@ -106,7 +106,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
           { path: "items.ticket_type_id", message: "not a ticket type of this event" },
         ]);
       }
-      await checkSeatedLine(pool, l, seated.get(l.ticket_type_id)!);
+      checkSeatedLine(l, seated.get(l.ticket_type_id)!);
       if (l.quantity > max) {
         throw errors.badRequest(
           "max_per_order_exceeded",
@@ -121,6 +121,8 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         { path: "items", message: `total quantity over ${MAX_UNITS_PER_ORDER}` },
       ]);
     }
+    // Red team (low): seat labels are looked up only after the count limits pass.
+    for (const l of lines) await checkSeatLabels(pool, l);
     // R196 (D33): invalid_promo_code is a 400, so it comes before the key's
     // 409s; it is checked again under the code's lock inside the transaction.
     const promoCode = body.promo_code ?? undefined;
@@ -516,18 +518,23 @@ async function pageOfOrders(
  * R223 (D35): `seats` for a seated type, `quantity` for an unseated one; no
  * label repeated across the merged lines; every label a seat of the type.
  */
-async function checkSeatedLine(db: Queryable, l: OrderLine, isSeated: boolean): Promise<void> {
-  const bad = (message: string) => errors.validation(message, [{ path: "items.seats", message }]);
-  if (l.duplicateSeat) throw bad("A seat is listed twice, or seats and quantity are mixed");
-  if (isSeated && !l.seats) throw bad("A seated ticket type takes seats, not quantity");
-  if (!isSeated && l.seats) throw bad("Only seated ticket types take seats");
-  if (l.seats) {
-    const { rows } = await db.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM seats WHERE ticket_type_id = $1 AND lower(label) = ANY($2::text[])",
-      [l.ticket_type_id, l.seats],
-    );
-    if (rows[0]!.n !== l.seats.length) throw bad("Unknown seat label");
-  }
+const badSeats = (message: string) =>
+  errors.validation(message, [{ path: "items.seats", message }]);
+
+function checkSeatedLine(l: OrderLine, isSeated: boolean): void {
+  if (l.duplicateSeat) throw badSeats("A seat is listed twice, or seats and quantity are mixed");
+  if (isSeated && !l.seats) throw badSeats("A seated ticket type takes seats, not quantity");
+  if (!isSeated && l.seats) throw badSeats("Only seated ticket types take seats");
+}
+
+/** R223: every label is a seat of the type (after max_per_order and the unit cap). */
+async function checkSeatLabels(db: Queryable, l: OrderLine): Promise<void> {
+  if (!l.seats) return;
+  const { rows } = await db.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM seats WHERE ticket_type_id = $1 AND lower(label) = ANY($2::text[])",
+    [l.ticket_type_id, l.seats],
+  );
+  if (rows[0]!.n !== l.seats.length) throw badSeats("Unknown seat label");
 }
 
 /** Ticket types of one order (its lines). */

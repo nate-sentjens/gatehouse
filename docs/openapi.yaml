@@ -3104,8 +3104,8 @@ paths:
                 discount_value:
                   type: integer
                   minimum: 1
-                  maximum: 100000000
-                  description: 1 to 100 for `percent`; at least 1 (cents) for `amount` (capped at 100,000,000).
+                  maximum: 2147483647
+                  description: 1 to 100 for `percent`; at least 1 (cents) for `amount` (up to 2,147,483,647).
                 max_redemptions:
                   type:
                   - integer

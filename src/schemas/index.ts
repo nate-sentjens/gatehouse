@@ -209,7 +209,8 @@ export const createPromoBody = z
     code: promoCode,
     discount_type: z.enum(["percent", "amount"]),
     // Upper bound for `amount` is a sanity cap at the max ticket price.
-    discount_value: z.int().min(1).max(100_000_000),
+    // SPEC: at least 1 for amount; the cap is only the 32-bit column limit.
+    discount_value: z.int().min(1).max(2_147_483_647),
     max_redemptions: z.int().min(1).max(1_000_000_000).nullable().optional(),
     ticket_type_ids: z.array(id).max(100).optional(),
     starts_at: utcTimestamp.nullable().optional(),

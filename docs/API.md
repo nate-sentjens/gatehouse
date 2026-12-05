@@ -205,7 +205,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Promo codes (F21, delta-2: R188–R202, R206, R244)
 
-- `POST /api/orgs/{orgId}/events/{eventId}/promo-codes` (owner, staff who can see the event; hidden → 404) `{code, discount_type, discount_value, max_redemptions?, ticket_type_ids?, starts_at?, ends_at?, active?}` → `201 {promo_code}`.
+- `POST /api/orgs/{orgId}/events/{eventId}/promo-codes` (owner, staff who can see the event; hidden → 404) `{code, discount_type, discount_value, max_redemptions?, ticket_type_ids?, starts_at?, ends_at?, active?}` → `201 {promo_code}`. `discount_value` is 1–100 for `percent` and 1–2,147,483,647 cents for `amount`.
   - `code` 4–32 letters, digits, hyphens; stored and returned in upper case; unique per event ignoring case → 409 `promo_code_taken`. `discount_type` `percent` (value 1–100) or `amount` (value ≥ 1 cents). `max_redemptions` ≥ 1 or null (unlimited). `ticket_type_ids`: this event's ticket types (another event's → 400); empty or omitted = all. `starts_at`/`ends_at` UTC; `ends_at` after `starts_at`. `active` defaults to true. Cancelled event → 409 `event_cancelled`.
   - `promo_code` is `{id, event_id, code, discount_type, discount_value, max_redemptions, ticket_type_ids, starts_at, ends_at, active, redemptions, created_at}`.
 - `GET .../promo-codes` → `200 {items, next_cursor}`, oldest first.
