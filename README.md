@@ -163,11 +163,11 @@ See `HARNESS.md`.
 | F14 Event cover images                                       | R136–R139         | 8              | not yet             |
 | F15 Non-functional                                           | R154–R156, R158   | 8              | not yet             |
 | F16 Permission matrix across org routes (slice after F4-F13) | R18–R27           | 29             | not yet             |
-| F17 Teams and team membership (delta-1)                      | R159–R171, R187   | 19             | not yet             |
+| F17 Teams and team membership (delta-1)                      | R159–R171, R187   | 19             | passing (`3243d4f`) |
 | F18 Team-scoped event access and event team_id (delta-1)     | R172–R182         | 11             | not yet             |
 | F19 Team lead powers                                         | R183–R186         | 5              | not yet             |
 
-Passing: 7 of 19 features. Generated from
+Passing: 8 of 19 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->

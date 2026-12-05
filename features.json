@@ -840,8 +840,32 @@
       "teams.test.ts > R171: removing a user from the org removes them from all its teams",
       "teams.test.ts > R168: two leads removing a user from their two teams at once leave them in one"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "teams.test.ts > R159: an owner creates a root team; staff, leads get 403 and outsiders 404",
+        "teams.test.ts > R159: the lead of a team or an ancestor creates child teams; a member gets 403",
+        "teams.test.ts > R160: any org member lists the org's teams with id, name and parent_team_id",
+        "teams.test.ts > R161: the owner renames and re-parents a team; a lead gets 403",
+        "teams.test.ts > R162: the owner deletes an empty team (204) and its memberships; a lead gets 403",
+        "teams.test.ts > R162: deleting a team with child teams or events returns 409 team_not_empty",
+        "teams.test.ts > R163: a sixth level returns 400 team_too_deep, on create and on move",
+        "teams.test.ts > R164: a parent that is the team itself or a descendant returns 400 team_cycle",
+        "teams.test.ts > R164: concurrent moves of A under B and B under A never create a cycle",
+        "teams.test.ts > R165: a team of another org is 404, as a path id or as parent_team_id",
+        "teams.test.ts > R166: any org member lists a team's members as {user, role}",
+        "teams.test.ts > R167: the owner adds a member (201 {team_id, user, role}); a non-member user is 404",
+        "teams.test.ts > R167: a lead adds and removes members in their subtree; a member and staff in no team get 403",
+        "teams.test.ts > R168: a lead can't add a user to their first team, or a user from outside their subtree (403)",
+        "teams.test.ts > R168: a lead can't remove a user, or themselves, from their last team (403); the owner can",
+        "teams.test.ts > R169: a user can be in several teams; adding them again returns 409 already_member whatever the role",
+        "teams.test.ts > R170: removing a user who isn't in the team returns 404",
+        "teams.test.ts > R171: removing a user from the org removes them from all its teams",
+        "teams.test.ts > R168: two leads removing a user from their two teams at once leave them in one"
+      ],
+      "check": "check.sh --full green",
+      "commit": "3243d4f"
+    }
   },
   {
     "id": "F18",
