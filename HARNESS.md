@@ -89,11 +89,21 @@ projects' names, or private emails.
   `--no-verify`; `protect-paths.sh` blocks `--no-verify`, `core.hooksPath`,
   denylist access, and edits to `.githooks/` and `privacy-scan.sh`.
 - **`scripts/security.sh`** (and so `/ship`) runs `--tree` and `--history`.
-- **Clean Claude profile:** event sessions run with
-  `CLAUDE_CONFIG_DIR=~/.claude-event`, so the author's user-level CLAUDE.md,
-  skills, plugins, MCP servers and hooks for unrelated work never enter the
-  session and therefore never reach `chat-logs/`. `export-logs.sh` honours
-  `CLAUDE_CONFIG_DIR`.
+- **Isolated sessions: always start Claude with `scripts/claude.sh`.** It sets
+  `CLAUDE_CONFIG_DIR=~/.claude-event` and passes `--setting-sources project,local`,
+  `--strict-mcp-config` with no servers, and `claudeMdExcludes` for the
+  user-level CLAUDE.md and rules. The author's unrelated CLAUDE.md, rules,
+  skills, MCP servers, plugins and hooks never enter the session, so they can't
+  reach `chat-logs/`. Project settings, hooks, skills and agents load normally.
+  Verified on 2.1.337: `CLAUDE_CONFIG_DIR` *alone* still loaded the user
+  CLAUDE.md, 90 skills and 15 MCP servers. With the launcher: project
+  CLAUDE.md only, 0 MCP servers, built-in plugins only, and the transcript
+  passes the privacy scan.
+- **Account email:** Claude Code puts the logged-in account's email into
+  every session's context (`session_context.userEmail`). No setting removes it
+  (`CLAUDE_CODE_HIDE_ACCOUNT_INFO` doesn't), so `export-logs.sh` replaces that
+  exact string (read from the local profile at export time) with
+  `[redacted-account-email]`. That is the only change made to the raw logs.
 
 ## Nested-config workaround
 The harness was authored inside a builder workspace by a Claude Code session.

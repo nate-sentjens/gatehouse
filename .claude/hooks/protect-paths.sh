@@ -43,7 +43,7 @@ case "$REL" in
   .harness/commands.env) exit 0 ;;
   .claude/settings*.json) block "$REL is harness config; Claude may not edit it. Ask Nate." "$REL" ;;
   .claude/hooks/*) block "$REL is a harness hook; Claude may not edit it. Ask Nate." "$REL" ;;
-  .githooks/*|scripts/privacy-scan.sh) block "$REL is part of the privacy gate; Claude may not edit it. Ask Nate." "$REL" ;;
+  .githooks/*|scripts/privacy-scan.sh|scripts/claude.sh|scripts/export-logs.sh) block "$REL is part of the privacy gate; Claude may not edit it. Ask Nate." "$REL" ;;
   .harness/contract-lock) block "the contract lock is Nate's gate. $UNLOCK_HINT" "$REL" ;;
   tests/contract/*)
     if [[ $LOCKED -eq 1 ]]; then

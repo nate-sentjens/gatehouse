@@ -7,7 +7,7 @@ shell and shows up in the chat log as a human action).
 |---|---|---|
 | T−30 min | Nate | `scripts/doctor.sh` in the builder workspace (if built) or check: `docker info`, `claude --version`, `gh auth status`. |
 | T=0 | Nate | `~/Developer/antler/hackathon-261205/scripts/new-event-repo.sh ~/Developer/antler/<repo>`. All self-tests must pass. |
-| T=0 | Nate | `gh repo create <repo> --public --source . --push`, then `claude` in the repo. |
+| T=0 | Nate | `gh repo create <repo> --private --source . --push` (public only at the end, before emailing the link). Start every session with `scripts/claude.sh` (isolated profile, see HARNESS.md "Privacy gate"). |
 | T+0–10 | Nate | Read the spec end to end; note ambiguities and literals. |
 | T+10–25 | Claude via `/spec` | Paste the spec after `/spec`. Nate reviews SPEC.md: every literal, the decisions table. Corrects it. |
 | T+25–40 | Claude via `/skeleton` | Stack + compose + schema + stubs + `commands.env`. Clean-clone check must pass. From now on the Stop hook gates every turn. |

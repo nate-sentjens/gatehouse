@@ -2,13 +2,20 @@
 # Copy this repo's Claude Code transcripts (main, subagent, worktree sessions)
 # into chat-logs/ as raw .jsonl, preserving directory structure, and write an
 # index. Idempotent: re-running refreshes copies and the index.
+# One exception to "raw": Claude Code writes the logged-in account's email
+# (and org name) into every session's context. Those exact strings, read from
+# the local profile at export time, are replaced with [redacted-account-email]
+# / [redacted-account-org]. Nothing else is changed.
 # Transcript location: ~/.claude/projects/<cwd with non-alphanumerics -> '-'>/
 #   <session>.jsonl and <session>/subagents/agent-*.jsonl. Worktree sessions
 #   live under the worktree path's own encoded dir (<repo>--claude-worktrees-*).
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
-PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+# Event sessions run via scripts/claude.sh with CLAUDE_CONFIG_DIR=~/.claude-event.
+CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude-event}"
+[[ -d "$CONFIG_DIR" ]] || CONFIG_DIR="$HOME/.claude"
+PROJECTS="$CONFIG_DIR/projects"
 ENC="$(printf '%s' "$ROOT" | sed 's/[^A-Za-z0-9]/-/g')"
 OUT="$ROOT/chat-logs"
 mkdir -p "$OUT"
@@ -28,12 +35,24 @@ if [[ $found -eq 0 ]]; then
   exit 1
 fi
 
+# Redact the account owner's email and org name (see header).
+ACCT_JSON="$CONFIG_DIR/.claude.json"; [[ -f "$ACCT_JSON" ]] || ACCT_JSON="$HOME/.claude.json"
+ACCT_EMAIL="$(jq -r '.oauthAccount.emailAddress // empty' "$ACCT_JSON" 2>/dev/null)"
+ACCT_ORG="$(jq -r '.oauthAccount.organizationName // empty' "$ACCT_JSON" 2>/dev/null)"
+find "$OUT" -name '*.jsonl' -print0 | while IFS= read -r -d '' f; do
+  E="$ACCT_EMAIL" O="$ACCT_ORG" perl -pi -e '
+    s/\Q$ENV{E}\E/[redacted-account-email]/gi if length $ENV{E};
+    s/\Q$ENV{O}\E/[redacted-account-org]/g if length($ENV{O}) > 3;' "$f"
+done
+
 # Index
 {
   echo "# Chat logs"
   echo
-  echo "Raw Claude Code transcripts (.jsonl, unmodified) for this repo, exported by"
+  echo "Raw Claude Code transcripts (.jsonl) for this repo, exported by"
   echo "\`scripts/export-logs.sh\`. The JSONL format is internal to Claude Code."
+  echo "Unmodified except that the logged-in account's email and org name are"
+  echo "replaced with \`[redacted-account-email]\` / \`[redacted-account-org]\`."
   echo
   echo "| File | Kind | Session | Started | First user line |"
   echo "|---|---|---|---|---|"
