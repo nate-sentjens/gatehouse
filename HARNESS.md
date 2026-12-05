@@ -69,6 +69,32 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 - If another `/ship` skill is installed at user level, check that `/ship` shows
   this repo's description ("Final pre-submission checklist…").
 
+## Privacy gate (added at T=0, before the first app commit)
+This repo becomes public, so nothing from the author's machine that isn't about
+this project may land in it: personal identifiers, other businesses' or
+projects' names, or private emails.
+- **Private denylist** at `~/.config/harness/denylist.txt` (overridable with
+  `HARNESS_DENYLIST`). It lives outside the repo on purpose: a denylist in a
+  public repo would publish exactly the names it protects.
+- **`scripts/privacy-scan.sh`** checks staged changes, a commit range, the
+  working tree (incl. `chat-logs/`), or all history. It reports
+  `file:line` and the entry *number*, never the term or the matching line, so
+  scan output can't leak into a chat transcript. It also requires commit
+  author and committer emails to be GitHub `@users.noreply.github.com`.
+- **Git hooks** in `.githooks/` (`git config core.hooksPath .githooks`):
+  `pre-commit` runs the staged scan; `pre-push` runs the range scan plus
+  gitleaks over exactly the pushed commits. They apply to Nate's and Claude's
+  commits alike.
+- **Claude can't bypass it:** deny rules for reading the denylist and for
+  `--no-verify`; `protect-paths.sh` blocks `--no-verify`, `core.hooksPath`,
+  denylist access, and edits to `.githooks/` and `privacy-scan.sh`.
+- **`scripts/security.sh`** (and so `/ship`) runs `--tree` and `--history`.
+- **Clean Claude profile:** event sessions run with
+  `CLAUDE_CONFIG_DIR=~/.claude-event`, so the author's user-level CLAUDE.md,
+  skills, plugins, MCP servers and hooks for unrelated work never enter the
+  session and therefore never reach `chat-logs/`. `export-logs.sh` honours
+  `CLAUDE_CONFIG_DIR`.
+
 ## Nested-config workaround
 The harness was authored inside a builder workspace by a Claude Code session.
 To stop that session from loading the template's hooks and skills, the

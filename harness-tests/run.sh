@@ -30,12 +30,12 @@ static_tests() {
   done
   check "CLAUDE.md <= 80 lines" "[[ \$(wc -l < CLAUDE.md) -le 80 ]]"
   local n; n=$(git ls-files 2>/dev/null | grep -v -e '^harness-tests/fixtures/' -e 'package-lock.json' | wc -l | tr -d ' ')
-  check "harness file count (got $n; limit 33 = specified layout + .gitleaks.toml)" "[[ $n -le 33 ]]"
-  for f in scripts/*.sh .claude/hooks/*.sh harness-tests/run.sh; do
+  check "harness file count (got $n; limit 36 = specified layout + .gitleaks.toml + privacy gate)" "[[ $n -le 36 ]]"
+  for f in scripts/*.sh .claude/hooks/*.sh .githooks/* harness-tests/run.sh; do
     check "$f executable" "[[ -x '$f' ]]"
   done
   if command -v shellcheck >/dev/null; then
-    check "shellcheck clean" "shellcheck -S warning scripts/*.sh .claude/hooks/*.sh harness-tests/run.sh"
+    check "shellcheck clean" "shellcheck -S warning scripts/*.sh .claude/hooks/*.sh .githooks/* harness-tests/run.sh"
   else echo "  skip shellcheck (not installed)"; fi
   # No app code may ship in the harness (event rule: app written on the day).
   local appcode

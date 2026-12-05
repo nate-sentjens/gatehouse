@@ -21,6 +21,8 @@ if [[ "$TOOL" == "Bash" ]]; then
   case "$CMD" in
     *contract-lock*|*contract-unlock*)
       block "the contract lock is Nate's gate; Claude must not read, change, or run it. $UNLOCK_HINT" "$CMD" ;;
+    *--no-verify*|*core.hooksPath*|*.config/harness*|*HARNESS_DENYLIST*)
+      block "the privacy/secret git hooks and their private denylist are Nate's gate; Claude must not bypass or read them. Ask Nate." "(privacy-gate command)" ;;
     *.claude/hooks*|*.claude/settings*)
       block "harness hooks and settings are read-only for Claude. Ask Nate." "$CMD" ;;
   esac
@@ -41,6 +43,7 @@ case "$REL" in
   .harness/commands.env) exit 0 ;;
   .claude/settings*.json) block "$REL is harness config; Claude may not edit it. Ask Nate." "$REL" ;;
   .claude/hooks/*) block "$REL is a harness hook; Claude may not edit it. Ask Nate." "$REL" ;;
+  .githooks/*|scripts/privacy-scan.sh) block "$REL is part of the privacy gate; Claude may not edit it. Ask Nate." "$REL" ;;
   .harness/contract-lock) block "the contract lock is Nate's gate. $UNLOCK_HINT" "$REL" ;;
   tests/contract/*)
     if [[ $LOCKED -eq 1 ]]; then

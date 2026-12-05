@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Privacy gate on every commit (Nate's or Claude's). See HARNESS.md.
+exec "$(git rev-parse --show-toplevel)/scripts/privacy-scan.sh" --staged

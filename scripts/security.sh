@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Security scan: gitleaks (Docker) over the working tree incl. chat-logs/,
+# the privacy scan (private denylist, noreply identities),
 # then AUDIT_CMD if set, then semgrep only if its image is already pulled
 # (no network needed at the venue). Exit non-zero on any finding.
 set -uo pipefail
@@ -17,6 +18,12 @@ if out="$(docker run --rm -v "$ROOT:/repo:ro" "$GITLEAKS" dir /repo --config /re
 else
   echo "$out" | tail -n 40; echo "FAIL gitleaks: possible secrets (scrub before pushing)"; FAILED=1
 fi
+
+echo "== privacy: private denylist + noreply identities (tree incl. chat-logs/, all history)"
+if [[ -x scripts/privacy-scan.sh ]]; then
+  scripts/privacy-scan.sh --tree || FAILED=1
+  scripts/privacy-scan.sh --history || FAILED=1
+else echo "skip privacy-scan: not installed"; fi
 
 if [[ -n "${AUDIT_CMD:-}" ]]; then
   echo "== audit: $AUDIT_CMD"

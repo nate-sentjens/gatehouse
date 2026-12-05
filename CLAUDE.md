@@ -39,6 +39,9 @@ before the event (tag `harness-pre-event`). See `HARNESS.md`.
 - `docker compose up` must work from a clean clone with no `.env`: put
   non-secret defaults inline in compose; migrations run on startup.
 - Small commits; one feature per commit. Never push; Nate pushes.
+- Privacy gate: git hooks (`.githooks/`) scan every commit and push against a
+  private denylist. If a commit is BLOCKED, remove that content; never bypass
+  (`--no-verify`, `core.hooksPath`) and never try to read the denylist.
 
 ## Security baseline (every route)
 - Authentication, plus per-resource authorization: a user must never read or
