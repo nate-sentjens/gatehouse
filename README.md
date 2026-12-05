@@ -128,6 +128,7 @@ migrations/        SQL schema; constraints enforce the invariants
   slip in just before the cancel commits. The promo lock-order exception (D33) also covers the
   sweeper; a deadlock is retried 3 times before a 500.
 - A ticket transferred to an email with no account goes to whoever registers that email first (registration has no email verification; R231, R235, D36).
+- A NUL or control character in a request header (e.g. `Idempotency-Key`) is rejected by Node's HTTP parser before the app sees it: 400 with Node's default body (or a closed connection), not the spec's error shape (R10, R157).
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 
@@ -154,7 +155,7 @@ See `HARNESS.md`.
 
 | Feature                                                                        | R-ids                      | Contract tests | Status              |
 | ------------------------------------------------------------------------------ | -------------------------- | -------------- | ------------------- |
-| F1 Runtime contract                                                            | R1–R16, R157               | 34             | not yet             |
+| F1 Runtime contract                                                            | R1–R16, R157               | 34             | passing (`b7322ca`) |
 | F2 Register, log in, log out, tokens, login rate limit                         | R29–R38                    | 17             | passing (`d5cd312`) |
 | F3 Orgs, members and roles                                                     | R17, R39–R47               | 20             | passing (`45f14a8`) |
 | F4 Events                                                                      | R28, R48–R62               | 30             | passing (`19a8f50`) |
@@ -178,7 +179,7 @@ See `HARNESS.md`.
 | F22 Reserved seats                                                             | R217–R230                  | 10             | not yet             |
 | F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | passing (`0a7cb2f`) |
 
-Passing: 18 of 23 features. Generated from
+Passing: 19 of 23 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
