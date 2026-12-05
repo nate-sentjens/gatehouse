@@ -224,6 +224,7 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 ## D35. Seats (delta-2: R217–R230)
 
 - **Decision:** A `seats` table per seated ticket type (label unique on `lower(label)`, status, holding order). Holding is one conditional `UPDATE seats SET status = 'held', order_id = $o WHERE ticket_type_id = $t AND lower(label) = ANY($labels) AND status = 'available'` under the ticket-type row lock; fewer rows than requested → 409 `seat_unavailable` and the transaction rolls back. A seat held by an expired pending order counts as available everywhere (seat map, `remaining`, order create) before the sweeper runs. A label repeated within a line or across merged lines → 400. Each freed seat promotes the first waitlisted user to a pending order for that seat. Fingerprints use lower-cased, sorted labels.
+- **As built (F22):** no `status` column: a seat is taken while `order_id` is set and sold once `ticket_id` is set; every release clears both. Status is derived on read (`src/lib/seats.ts`), so an expired pending hold reads as available without a write. Order create checks the seats `FOR UPDATE` before `sold_out` and claims them with the conditional UPDATE after the order row exists. The seat map 404s for an unseated type.
 - **Consequence:** A seat can't be double-held even when two orders overlap; the ticket-type lock keeps `remaining` and seat status consistent.
 
 ## D36. Transfers and code visibility (delta-2: R231–R243)

@@ -43,6 +43,7 @@ export const ERROR_CODES = {
     "max_redemptions_below_used",
     // delta-2 (F23)
     "transfer_closed",
+    "seat_unavailable",
     "transfer_limit_reached",
   ],
   413: ["payload_too_large"],
@@ -179,6 +180,10 @@ const CONSTRAINT_STATES = new Set(["23505", "23503", "23514", "23P01"]);
  */
 export function pgErrorToAppError(err: PgError): AppError | null {
   if (err.code.startsWith("22")) return errors.validation("Invalid value");
+  // SPEC §4 row 607 (D19): a duplicate seat label is a bad body, not a conflict.
+  if (err.constraint === "seats_label_key") {
+    return errors.validation("Seat labels must be unique within a ticket type (ignoring case)");
+  }
   if (CONSTRAINT_STATES.has(err.code)) {
     const name = typeof err.constraint === "string" ? err.constraint : "";
     const code = CONSTRAINT_CONFLICTS[name] ?? "invalid_order_state";

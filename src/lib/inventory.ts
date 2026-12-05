@@ -1,4 +1,5 @@
 import { type Pool, type Tx, withTx } from "../db/pool.js";
+import { releaseSeatsOfOrders } from "./seats.js";
 import { promoteWaitlist } from "./waitlist.js";
 import { releaseRedemptions } from "./promo.js";
 
@@ -74,6 +75,7 @@ export async function expireOrders(tx: Tx, orderIds: string[], asOf: Date): Prom
     );
     // R199: an order that expires unpaid releases its promo redemption.
     await releaseRedemptions(tx, expired);
+    await releaseSeatsOfOrders(tx, expired); // R222, D35
     // R120, R122: each released unit goes to the waitlist first (F9).
     await promoteWaitlist(tx, await ticketTypesOf(tx, expired));
   }

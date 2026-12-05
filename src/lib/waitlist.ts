@@ -33,6 +33,7 @@ interface TypeState {
   price_cents: number;
   fee_cents: number;
   tax_rate_bps: number;
+  seated: boolean;
   free_units: number;
   open: boolean;
 }
@@ -40,7 +41,7 @@ interface TypeState {
 export async function promoteWaitlist(tx: Tx, ticketTypeIds: string[]): Promise<void> {
   if (ticketTypeIds.length === 0) return;
   const { rows: types } = await tx.query<TypeState>(
-    `SELECT t.id, t.event_id, e.org_id, t.price_cents, t.fee_cents, e.tax_rate_bps,
+    `SELECT t.id, t.event_id, e.org_id, t.price_cents, t.fee_cents, e.tax_rate_bps, t.seated,
             (t.quantity - t.sold_count - t.held_count)::int AS free_units,
             (e.status = 'published' AND e.starts_at > clock_timestamp()) AS open
        FROM ticket_types t JOIN events e ON e.id = t.event_id
@@ -90,6 +91,18 @@ async function popFirst(
 
 /** Pop the first entry and give them one unit. False when the list is empty. */
 async function promoteOne(tx: Tx, t: TypeState): Promise<boolean> {
+  // R228 (D35): on a seated type, the first free seat (in seat order) goes
+  // with the unit; no free seat means nothing to promote.
+  let seat: { id: string; label: string } | undefined;
+  if (t.seated) {
+    const { rows: s } = await tx.query<{ id: string; label: string }>(
+      `SELECT id, label FROM seats WHERE ticket_type_id = $1 AND order_id IS NULL
+        ORDER BY position LIMIT 1 FOR UPDATE`,
+      [t.id],
+    );
+    seat = s[0];
+    if (!seat) return false;
+  }
   const who = await popFirst(tx, t.id);
   if (!who) return false;
 
@@ -105,10 +118,11 @@ async function promoteOne(tx: Tx, t: TypeState): Promise<boolean> {
     [who.user_id, t.event_id, t.org_id, free ? "paid" : "pending", total, holdSeconds],
   );
   const order = rows[0]!;
+  if (seat) await tx.query("UPDATE seats SET order_id = $1 WHERE id = $2", [order.id, seat.id]);
   await tx.query(
-    `INSERT INTO order_items (order_id, ticket_type_id, quantity, unit_price_cents,
+    `INSERT INTO order_items (order_id, ticket_type_id, quantity, seats, unit_price_cents,
                               unit_discount_cents, unit_fee_cents, unit_tax_cents)
-     VALUES ($1, $2, 1, $3, $4, $5, $6)`,
+     VALUES ($1, $2, 1, $7, $3, $4, $5, $6)`,
     [
       order.id,
       t.id,
@@ -116,6 +130,7 @@ async function promoteOne(tx: Tx, t: TypeState): Promise<boolean> {
       unit.unit_discount_cents,
       unit.unit_fee_cents,
       unit.unit_tax_cents,
+      seat ? [seat.label] : null,
     ],
   );
   // Same counter rules as order creation (R82): a hold, or sold if free.

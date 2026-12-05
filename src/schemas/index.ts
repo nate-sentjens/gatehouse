@@ -83,15 +83,34 @@ const ticketTypeFields = {
   // delta-2 (R203)
   fee_cents: z.int().min(0).max(100_000_000),
 };
-export const createTicketTypeBody = z.strictObject({
-  name: ticketTypeFields.name,
-  price_cents: ticketTypeFields.price_cents,
-  quantity: ticketTypeFields.quantity,
-  max_per_order: ticketTypeFields.max_per_order.optional(),
-  sales_start: ticketTypeFields.sales_start.optional(),
-  sales_end: ticketTypeFields.sales_end.optional(),
-  fee_cents: ticketTypeFields.fee_cents.optional(),
-});
+// delta-2 (R217, R218, D35): 1–5,000 labels of 1–10 letters, digits, hyphens,
+// unique ignoring case.
+export const seatLabel = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,10}$/, "1-10 letters, digits or hyphens");
+const seatList = z
+  .array(seatLabel)
+  .min(1)
+  .max(5000)
+  .refine((l) => new Set(l.map((x) => x.toLowerCase())).size === l.length, {
+    message: "seat labels must be unique (ignoring case)",
+  });
+export const createTicketTypeBody = z
+  .strictObject({
+    name: ticketTypeFields.name,
+    price_cents: ticketTypeFields.price_cents,
+    quantity: ticketTypeFields.quantity.optional(),
+    seats: seatList.optional(),
+    max_per_order: ticketTypeFields.max_per_order.optional(),
+    sales_start: ticketTypeFields.sales_start.optional(),
+    sales_end: ticketTypeFields.sales_end.optional(),
+    fee_cents: ticketTypeFields.fee_cents.optional(),
+  })
+  .refine((b) => (b.quantity === undefined) !== (b.seats === undefined), {
+    // R219: exactly one of seats or quantity.
+    message: "send either seats or quantity",
+    path: ["quantity"],
+  });
 export const patchTicketTypeBody = z.strictObject({
   name: ticketTypeFields.name.optional(),
   price_cents: ticketTypeFields.price_cents.optional(),
@@ -106,11 +125,18 @@ export const patchTicketTypeBody = z.strictObject({
 export const createOrderBody = z.strictObject({
   items: z
     .array(
-      z.strictObject({
-        ticket_type_id: id,
-        // Upper bound is only a sanity cap; max_per_order (<= 1000) gives the specific 400.
-        quantity: z.int().min(1).max(1_000_000),
-      }),
+      z
+        .strictObject({
+          ticket_type_id: id,
+          // Upper bound is only a sanity cap; max_per_order (<= 1000) gives the specific 400.
+          quantity: z.int().min(1).max(1_000_000).optional(),
+          // delta-2 (R223): labels of a seated type instead of quantity.
+          seats: z.array(seatLabel).min(1).max(1000).optional(),
+        })
+        .refine((l) => (l.quantity === undefined) !== (l.seats === undefined), {
+          message: "send either seats or quantity",
+          path: ["quantity"],
+        }),
     )
     .min(1)
     .max(100),

@@ -92,6 +92,7 @@ x-error-codes:
 - max_redemptions_below_used
 - transfer_closed
 - transfer_limit_reached
+- seat_unavailable
 - payload_too_large
 - rate_limited
 - internal_error
@@ -1952,8 +1953,7 @@ paths:
         '409':
           description: 'Not enough tickets or seats, sales closed or event started, the key was used with a different body,
             or the promo code is exhausted or already used by this user. Codes: `sold_out`, `sales_closed`, `idempotency_conflict`,
-            `promo_code_exhausted`, `promo_code_already_used`. SPEC also defines `seat_unavailable` here; those codes are
-            not yet in `src/http/errors.ts`, so this build cannot return them.'
+            `promo_code_exhausted`, `promo_code_already_used`, `seat_unavailable`.'
           content:
             application/json:
               schema:
@@ -1972,8 +1972,7 @@ paths:
                           - idempotency_conflict
                           - promo_code_exhausted
                           - promo_code_already_used
-          x-planned-error-codes:
-          - seat_unavailable
+                          - seat_unavailable
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -3366,8 +3365,6 @@ paths:
       description: |-
         Public (no auth), published events only. Seats in the order they were created; a seat held by an expired pending order shows `available`.
 
-        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
-
         Spec: R222.
       security: []
       parameters:
@@ -3407,7 +3404,7 @@ paths:
                           - not_found
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: not-registered
+      x-implementation-status: implemented
   /api/tickets/{ticketId}/transfer:
     parameters:
     - $ref: '#/components/parameters/ticketId'

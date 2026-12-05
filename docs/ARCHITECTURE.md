@@ -124,6 +124,9 @@ erDiagram
     refunds ||--o| ledger_entries : "one refund entry"
     users ||--o{ idempotency_keys : "PK user, operation, key"
     ticket_types ||--o{ waitlist_entries : ""
+    ticket_types ||--o{ seats : "seated types (F22)"
+    orders |o--o{ seats : "holds"
+    tickets |o--o| seats : "sold as"
     orgs ||--o{ teams : "nested, max 5 levels"
     teams |o--o{ teams : parent
     teams ||--o{ team_members : ""
@@ -177,6 +180,13 @@ erDiagram
         int tax_cents "snapshot"
         int refunded_cents "null until void"
         int transfer_count "0-3 (F23)"
+        text seat "label or null (F22)"
+    }
+    seats {
+        text label "unique per type, ignoring case"
+        int position "creation order"
+        uuid order_id "set while held or sold"
+        uuid ticket_id "set once sold"
     }
     order_items {
         int unit_price_cents "snapshot at order create"
@@ -250,6 +260,14 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   holder no longer matches (404), the code no longer matches (404), or it's
   void or checked in (409). The order is never locked, so there's no cycle
   with refunds (D36).
+- **Seats (F22, R224, R227).** Order create checks the requested seats with
+  `SELECT … FOR UPDATE` (seat id order) under the ticket-type locks, after
+  expired holds are released, then claims them with one conditional
+  `UPDATE seats SET order_id = … WHERE … AND order_id IS NULL`; a short row
+  count is 409 `seat_unavailable` and the transaction rolls back. Every
+  release point (expiry, unpaid cancel, refund, event cancel) clears
+  `order_id`/`ticket_id` under the same ticket-type locks, and waitlist
+  promotion on a seated type takes the first free seat (D35).
 - **Waitlist (F9, R116–R123).** Joins lock the ticket-type row, so
   positions are dense and duplicates serialise (the primary key is the
   backstop). Promotion runs inside every releasing transaction (order

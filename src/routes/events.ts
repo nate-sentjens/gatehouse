@@ -329,21 +329,31 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         const salesEnd = toDate(body.sales_end) ?? null;
         checkSalesWindow(salesStart, salesEnd);
         assertNotCancelled(event);
+        // R217: a seated type's quantity is its number of seats.
         const { rows } = await tx.query<TicketTypeRow>(
-          `INSERT INTO ticket_types AS t (event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO ticket_types AS t (event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents, seated)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING ${TICKET_TYPE_COLUMNS}`,
           [
             event.id,
             body.name,
             body.price_cents,
-            body.quantity,
+            body.seats ? body.seats.length : body.quantity,
             body.max_per_order ?? 10,
             salesStart,
             salesEnd,
             body.fee_cents ?? 0,
+            body.seats !== undefined,
           ],
         );
+        if (body.seats) {
+          // R218: labels kept as sent, in the order sent.
+          await tx.query(
+            `INSERT INTO seats (ticket_type_id, label, position)
+             SELECT $1, x.label, x.n FROM unnest($2::text[]) WITH ORDINALITY AS x(label, n)`,
+            [rows[0]!.id, body.seats],
+          );
+        }
         return rows[0]!;
       });
       return reply.status(201).send({ ticket_type: ticketTypeView(tt) });
@@ -378,6 +388,12 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         const salesEnd = body.sales_end === undefined ? tt.sales_end : toDate(body.sales_end)!;
         checkSalesWindow(salesStart ?? null, salesEnd ?? null);
         assertNotCancelled(event);
+        // R220: a seated type's seats (and so its quantity) never change.
+        if (tt.seated && body.quantity !== undefined) {
+          throw errors.validation("A seated ticket type's quantity is its seats and can't change", [
+            { path: "quantity", message: "not allowed on a seated ticket type" },
+          ]);
+        }
         const quantity = body.quantity ?? tt.quantity;
         if (quantity < tt.sold_count + tt.held_count) {
           throw errors.conflict(

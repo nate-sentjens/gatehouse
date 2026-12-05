@@ -59,6 +59,7 @@ export interface TicketTypeRow {
   sales_end: Date | null;
   sold_count: number;
   held_count: number;
+  seated: boolean;
   /** Live holds (unexpired pending orders); set by read queries, see `TICKET_TYPE_READ_COLUMNS`. */
   held_live?: number;
   created_at: Date;
@@ -66,7 +67,7 @@ export interface TicketTypeRow {
 
 export const TICKET_TYPE_COLUMNS =
   "t.id, t.event_id, t.name, t.price_cents, t.fee_cents, t.quantity, t.max_per_order, t.sales_start, " +
-  "t.sales_end, t.sold_count, t.held_count, t.created_at";
+  "t.sales_end, t.sold_count, t.held_count, t.seated, t.created_at";
 
 /**
  * For reads (P1, D17): adds `held_live`, computed from unexpired pending
@@ -86,6 +87,7 @@ export function ticketTypeView(row: TicketTypeRow) {
     name: row.name,
     price_cents: row.price_cents,
     fee_cents: row.fee_cents,
+    seated: row.seated, // R221
     quantity: row.quantity,
     max_per_order: row.max_per_order,
     sales_start: isoSeconds(row.sales_start),

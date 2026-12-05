@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { releaseSeatsOfTickets } from "../lib/seats.js";
 import { type Queryable, type Tx, withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
@@ -263,6 +264,7 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
       WHERE t.id = x.ticket_type_id`,
     [ids],
   );
+  await releaseSeatsOfTickets(tx, ids); // R222: a refunded seat is free again
   await promoteWaitlist(tx, [...new Set(picked.map((t) => t.ticket_type_id))]);
   const { rows: refunds } = await tx.query<{ id: string; created_at: Date }>(
     `INSERT INTO refunds (order_id, org_id, amount_cents) VALUES ($1, $2, $3)

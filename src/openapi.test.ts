@@ -19,10 +19,7 @@ import { ERROR_CODES } from "./http/errors.js";
  * Documented from SPEC.md but not registered yet. Each feature's slice
  * removes its own entries; /ship requires this to be empty.
  */
-const PENDING = new Set<string>([
-  // F22 seat map
-  "GET /api/events/{eventId}/ticket-types/{ttId}/seats",
-]);
+const PENDING = new Set<string>([]);
 
 const METHODS = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];
 

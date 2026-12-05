@@ -3,6 +3,7 @@ import { errors } from "../http/errors.js";
 import { canSeeEventId, memberScope } from "./access.js";
 import { orderTotals, type UnitPrice } from "./pricing.js";
 import { isoMillis } from "./time.js";
+import { assignSeatsToTickets } from "./seats.js";
 import { generateTicketCode } from "./tokens.js";
 
 export type OrderStatus =
@@ -30,10 +31,11 @@ export interface OrderItemRow extends UnitPrice {
   order_id: string;
   ticket_type_id: string;
   quantity: number;
+  seats: string[] | null;
 }
 
 const ITEM_COLUMNS =
-  "order_id, ticket_type_id, quantity, unit_price_cents, unit_discount_cents, unit_fee_cents, unit_tax_cents";
+  "order_id, ticket_type_id, quantity, seats, unit_price_cents, unit_discount_cents, unit_fee_cents, unit_tax_cents";
 
 export interface TicketRow {
   id: string;
@@ -49,13 +51,14 @@ export interface TicketRow {
   tax_cents: number;
   refunded_cents: number | null;
   transfer_count: number;
+  seat: string | null;
   checked_in_at: Date | null;
   created_at: Date;
 }
 
 export const TICKET_COLUMNS =
   "k.id, k.order_id, k.ticket_type_id, k.event_id, k.holder_email, k.holder_name, k.code, " +
-  "k.status, k.price_paid_cents, k.fee_cents, k.tax_cents, k.refunded_cents, k.transfer_count, " +
+  "k.status, k.price_paid_cents, k.fee_cents, k.tax_cents, k.refunded_cents, k.transfer_count, k.seat, " +
   "k.checked_in_at, k.created_at";
 
 /**
@@ -81,6 +84,7 @@ export function orderView(row: OrderRow, items: OrderItemRow[]) {
     items: items.map((i) => ({
       ticket_type_id: i.ticket_type_id,
       quantity: i.quantity,
+      seats: i.seats ?? null,
       unit_price_cents: i.unit_price_cents,
       unit_discount_cents: i.unit_discount_cents,
       unit_fee_cents: i.unit_fee_cents,
@@ -114,7 +118,7 @@ export function ticketView(row: TicketRow, opts: { code: boolean } = { code: tru
     holder_email: row.holder_email,
     holder_name: row.holder_name,
     ...(opts.code ? { code: row.code } : {}),
-    seat: null as string | null,
+    seat: row.seat,
     status: row.status,
     price_paid_cents: row.price_paid_cents,
     fee_cents: row.fee_cents,
@@ -231,21 +235,44 @@ export async function orderAccess(
 export interface OrderLine {
   ticket_type_id: string;
   quantity: number;
+  /** delta-2 (R223, R225): lower-cased, sorted seat labels; absent for unseated lines. */
+  seats?: string[];
+  /** Set by mergeLines when a seat label repeats (R223 → 400). */
+  duplicateSeat?: boolean;
 }
 
 /**
  * R78, R84: lines for the same ticket type are added together and sorted by
  * id, so line order and splitting never change the order or its fingerprint.
  */
-export function mergeLines(items: OrderLine[]): OrderLine[] {
-  const totals = new Map<string, number>();
+export function mergeLines(
+  items: { ticket_type_id: string; quantity?: number; seats?: string[] }[],
+): OrderLine[] {
+  const totals = new Map<string, { quantity: number; seats?: string[]; mixed: boolean }>();
   for (const i of items) {
     const id = i.ticket_type_id.toLowerCase();
-    totals.set(id, (totals.get(id) ?? 0) + i.quantity);
+    const cur = totals.get(id) ?? { quantity: 0, mixed: false };
+    if (i.seats) {
+      // R223, R225 (D35): seats concatenate across lines, matched ignoring case.
+      if (cur.quantity > 0 && !cur.seats) cur.mixed = true;
+      cur.seats = [...(cur.seats ?? []), ...i.seats.map((s) => s.toLowerCase())];
+      cur.quantity += i.seats.length;
+    } else {
+      if (cur.seats) cur.mixed = true;
+      cur.quantity += i.quantity ?? 0;
+    }
+    totals.set(id, cur);
   }
   return [...totals.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity }));
+    .map(([ticket_type_id, t]) => {
+      const line: OrderLine = { ticket_type_id, quantity: t.quantity };
+      if (t.seats) {
+        line.seats = [...t.seats].sort();
+        if (new Set(t.seats).size !== t.seats.length || t.mixed) line.duplicateSeat = true;
+      } else if (t.mixed) line.duplicateSeat = true;
+      return line;
+    });
 }
 
 /** R93, R102, R103: one ticket per unit, holder = buyer, random code, price snapshot. */
@@ -286,4 +313,5 @@ export async function issueTickets(
       ORDER BY x.n`,
     [orderId, me.email, me.name, ttIds, codes, paid, fees, taxes],
   );
+  await assignSeatsToTickets(tx, orderId); // R226
 }

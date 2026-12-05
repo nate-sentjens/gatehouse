@@ -1,4 +1,5 @@
 import type { Tx } from "../db/pool.js";
+import { releaseSeatsOfOrders, releaseSeatsOfTickets } from "./seats.js";
 import { isoMillis } from "./time.js";
 import { lockTicketTypes } from "./inventory.js";
 import { ORDER_COLUMNS, type OrderRow } from "./orders.js";
@@ -90,6 +91,7 @@ export async function cancelEventCascade(
     // R199: pending orders end unpaid, so their promo redemptions are released
     // (after the ticket-type locks: types → promo codes).
     await releaseRedemptions(tx, pending);
+    await releaseSeatsOfOrders(tx, pending); // R222
   }
 
   // R69, R213: void every remaining ticket, recording what it pays back.
@@ -105,6 +107,10 @@ export async function cancelEventCascade(
       RETURNING id, order_id, ticket_type_id, refunded_cents`,
     [event.id],
   );
+  await releaseSeatsOfTickets(
+    tx,
+    voided.map((t) => t.id),
+  ); // R222
   if (voided.length > 0) {
     await tx.query(
       `UPDATE ticket_types t SET sold_count = t.sold_count - x.n

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { releaseSeatsOfOrders } from "../lib/seats.js";
 import { type Queryable, type Tx, withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
@@ -20,6 +21,7 @@ import {
 } from "../lib/inventory.js";
 import {
   mergeLines,
+  type OrderLine,
   ORDER_COLUMNS,
   orderAccess,
   type OrderRow,
@@ -83,11 +85,16 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     const body = parseBody(createOrderBody, req.body);
     const lines = mergeLines(body.items);
     const ids = lines.map((l) => l.ticket_type_id);
-    const { rows: known } = await pool.query<{ id: string; max_per_order: number }>(
-      "SELECT id, max_per_order FROM ticket_types WHERE event_id = $1 AND id = ANY($2::uuid[])",
+    const { rows: known } = await pool.query<{
+      id: string;
+      max_per_order: number;
+      seated: boolean;
+    }>(
+      "SELECT id, max_per_order, seated FROM ticket_types WHERE event_id = $1 AND id = ANY($2::uuid[])",
       [event.id, ids],
     );
     const maxPer = new Map(known.map((t) => [t.id, t.max_per_order]));
+    const seated = new Map(known.map((t) => [t.id, t.seated]));
     for (const l of lines) {
       const max = maxPer.get(l.ticket_type_id);
       if (max === undefined) {
@@ -95,6 +102,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
           { path: "items.ticket_type_id", message: "not a ticket type of this event" },
         ]);
       }
+      await checkSeatedLine(pool, l, seated.get(l.ticket_type_id)!);
       if (l.quantity > max) {
         throw errors.badRequest(
           "max_per_order_exceeded",
@@ -202,6 +210,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         [locked.id],
       );
       await releaseRedemptions(tx, [locked.id]); // R199: cancelled unpaid
+      await releaseSeatsOfOrders(tx, [locked.id]); // R222
       await promoteWaitlist(tx, await orderTicketTypeIds(tx, locked.id));
       const { order: view } = await orderWithTickets(tx, rows[0]!);
       return { order: view };
@@ -266,11 +275,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
 }
 
 /** R84, R85: what makes two order requests "the same": path plus merged, sorted lines. */
-function orderFingerprint(
-  eventId: string,
-  lines: { ticket_type_id: string; quantity: number }[],
-  promoCode?: string,
-): string {
+function orderFingerprint(eventId: string, lines: OrderLine[], promoCode?: string): string {
   return JSON.stringify({
     path: `/api/events/${eventId.toLowerCase()}/orders`,
     lines,
@@ -320,7 +325,7 @@ async function createOrder(
   tx: Tx,
   me: Caller,
   eventId: string,
-  lines: { ticket_type_id: string; quantity: number }[],
+  lines: OrderLine[],
   holdSeconds: number,
   promoCode?: string,
 ) {
@@ -353,6 +358,19 @@ async function createOrder(
   // before sold_out; under the code's lock, taken after the ticket types'.
   const promo =
     promoCode === undefined ? null : await redeem(tx, event.id, promoCode, ids, me.userId);
+  // R224, R227 (D35): seats after promo and before sold_out, locked in id
+  // order under the ticket-type locks; expired holds were released above.
+  for (const l of lines) {
+    if (!l.seats) continue;
+    const { rows: free } = await tx.query<{ id: string }>(
+      `SELECT id FROM seats WHERE ticket_type_id = $1 AND lower(label) = ANY($2::text[])
+          AND order_id IS NULL ORDER BY id FOR UPDATE`,
+      [l.ticket_type_id, l.seats],
+    );
+    if (free.length !== l.seats.length) {
+      throw errors.conflict("seat_unavailable", "A requested seat is not available");
+    }
+  }
   for (const l of lines) {
     const t = byId.get(l.ticket_type_id)!;
     if (t.quantity - t.sold_count - t.held_count < l.quantity) {
@@ -402,6 +420,29 @@ async function createOrder(
       units.map((u) => u.unit_tax_cents),
     ],
   );
+  // R224, R227: one conditional UPDATE per seated line; a short row count
+  // means a seat was taken, and the whole order rolls back.
+  for (const l of lines) {
+    if (!l.seats) continue;
+    const { rows: held } = await tx.query<{ label: string; position: number }>(
+      `UPDATE seats SET order_id = $1
+        WHERE ticket_type_id = $2 AND lower(label) = ANY($3::text[]) AND order_id IS NULL
+        RETURNING label, position`,
+      [order.id, l.ticket_type_id, l.seats],
+    );
+    if (held.length !== l.seats.length) {
+      throw errors.conflict("seat_unavailable", "A requested seat is not available");
+    }
+    // R218: the order shows the labels as created, in seat order.
+    await tx.query(
+      "UPDATE order_items SET seats = $3 WHERE order_id = $1 AND ticket_type_id = $2",
+      [
+        order.id,
+        l.ticket_type_id,
+        held.sort((a, b) => a.position - b.position).map((h) => h.label),
+      ],
+    );
+  }
   if (promo) await recordRedemption(tx, promo.id, me.userId, order.id); // R199
   // Guarded counter update; the table's check constraint is the backstop (R82).
   const column = free ? "sold_count" : "held_count";
@@ -467,6 +508,24 @@ async function pageOfOrders(
 ) {
   const shaped = toPage(rows, page, scope, key, (r) => r);
   return { items: await orderViews(db, shaped.items), next_cursor: shaped.next_cursor };
+}
+
+/**
+ * R223 (D35): `seats` for a seated type, `quantity` for an unseated one; no
+ * label repeated across the merged lines; every label a seat of the type.
+ */
+async function checkSeatedLine(db: Queryable, l: OrderLine, isSeated: boolean): Promise<void> {
+  const bad = (message: string) => errors.validation(message, [{ path: "items.seats", message }]);
+  if (l.duplicateSeat) throw bad("A seat is listed twice, or seats and quantity are mixed");
+  if (isSeated && !l.seats) throw bad("A seated ticket type takes seats, not quantity");
+  if (!isSeated && l.seats) throw bad("Only seated ticket types take seats");
+  if (l.seats) {
+    const { rows } = await db.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM seats WHERE ticket_type_id = $1 AND lower(label) = ANY($2::text[])",
+      [l.ticket_type_id, l.seats],
+    );
+    if (rows[0]!.n !== l.seats.length) throw bad("Unknown seat label");
+  }
 }
 
 /** Ticket types of one order (its lines). */

@@ -130,8 +130,8 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
         throw errors.payloadTooLarge("A CSV import can have at most 1,000 data rows");
       }
 
-      const { rows: types } = await pool.query<{ id: string; name: string }>(
-        "SELECT id, name FROM ticket_types WHERE event_id = $1",
+      const { rows: types } = await pool.query<{ id: string; name: string; seated: boolean }>(
+        "SELECT id, name, seated FROM ticket_types WHERE event_id = $1",
         [event.id],
       );
       const errorsOut: { row: number; reason: string }[] = [];
@@ -151,6 +151,8 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
         const matches = types.filter((t) => t.name === cells[at.tt]!.trim());
         if (matches.length === 0) return errorsOut.push({ row, reason: "unknown ticket_type" });
         if (matches.length > 1) return errorsOut.push({ row, reason: "ambiguous ticket_type" });
+        // R229: seated types can't take comp tickets without a seat.
+        if (matches[0]!.seated) return errorsOut.push({ row, reason: "seated ticket_type" });
         valid.push({ email: em.data, name: nm.data, tt: matches[0]!.id });
       });
 
@@ -217,10 +219,11 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
         holder_email: string;
         holder_name: string | null;
         tt_name: string;
+        seat: string | null;
         status: string;
         checked_in_at: Date | null;
       }>(
-        `SELECT k.id, k.holder_email, k.holder_name, t.name AS tt_name, k.status, k.checked_in_at
+        `SELECT k.id, k.holder_email, k.holder_name, t.name AS tt_name, k.seat, k.status, k.checked_in_at
            FROM tickets k JOIN ticket_types t ON t.id = k.ticket_type_id
           WHERE k.event_id = $1 ORDER BY k.seq`,
         [event.id],
@@ -235,13 +238,12 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
         "checked_in_at",
       ]);
       for (const r of rows) {
-        // `seat` is empty until seated ticket types exist (F22).
         body += csvLine([
           r.id,
           r.holder_email,
           r.holder_name,
           r.tt_name,
-          "",
+          r.seat, // R230
           r.status,
           isoMillis(r.checked_in_at),
         ]);
