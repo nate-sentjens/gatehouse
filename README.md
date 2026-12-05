@@ -64,7 +64,12 @@ migrations/        SQL schema; constraints enforce the invariants
 
 ## Known limitations
 
-- Skeleton only: every route except `/api/health` returns 501 until its slice lands.
+- Routes of features not yet passing in the traceability table below return 501.
+- Login lockout under concurrency (R37): the app was checked directly (12 concurrent
+  wrong-password logins → 10 × 401, 2 × 429; correct logins at 9 failures → 200), but the
+  contract test only asserts no 5xx and a later 429. Left as is: the tests are locked.
+- Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
+  `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 
 ## Harness
 
