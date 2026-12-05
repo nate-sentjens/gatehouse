@@ -574,8 +574,31 @@
       "waitlist.test.ts > R123: with people waiting, a released unit is not buyable by others",
       "waitlist.test.ts > R97 R120: cancelling a pending order promotes the first in line to a pending 1-ticket order"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "waitlist.test.ts > R116 R117: positions start at 1 and are first come, first served",
+        "waitlist.test.ts > R116: an event that has started \u2192 409 sales_closed",
+        "waitlist.test.ts > R116: concurrent duplicate joins by one user \u2192 one 201, rest 409",
+        "waitlist.test.ts > R116: joining twice \u2192 409 already_on_waitlist",
+        "waitlist.test.ts > R116: joining when remaining > 0 \u2192 409 not_sold_out",
+        "waitlist.test.ts > R116: requires authentication",
+        "waitlist.test.ts > R116: unpublished, unknown event or foreign ticket type \u2192 404",
+        "waitlist.test.ts > R117 R118: leaving \u2192 204 and everyone behind moves up",
+        "waitlist.test.ts > R117: 15 concurrent joins get unique, dense positions 1..15",
+        "waitlist.test.ts > R118 R119: leaving or querying without being on the list \u2192 404",
+        "waitlist.test.ts > R120 R122: an expired hold promotes the first in line, and an expired promotion promotes the next",
+        "waitlist.test.ts > R120: a refund promotes the first in line",
+        "waitlist.test.ts > R121: when the ticket type is free, the promoted order is paid instead",
+        "waitlist.test.ts > R122: cancelling a promoted order promotes the next person",
+        "waitlist.test.ts > R122: each released unit promotes one person",
+        "waitlist.test.ts > R123: released inventory stays off public sale while people are waiting",
+        "waitlist.test.ts > R123: with people waiting, a released unit is not buyable by others",
+        "waitlist.test.ts > R97 R120: cancelling a pending order promotes the first in line to a pending 1-ticket order"
+      ],
+      "check": "check.sh --full green (218 contract tests)",
+      "commit": "f3e6d1a"
+    }
   },
   {
     "id": "F10",
@@ -703,18 +726,18 @@
       "event-cancel.test.ts > R73: a draft event can be cancelled",
       "event-cancel.test.ts > R73: an event that has already started can be cancelled"
     ],
-    "passes": false,
+    "passes": true,
     "evidence": {
       "tests": [
+        "event-cancel.test.ts > R69 R70 R71 R72 R53: cancelling voids tickets, refunds paid orders, cancels pending orders, clears the waitlist",
         "event-cancel.test.ts > R69 R70: a free (price 0) order is voided on cancel with no refund ledger entry",
         "event-cancel.test.ts > R73 R54: cancelling is permanent: re-cancel, publish, edit and ticket-type changes return 409 event_cancelled",
         "event-cancel.test.ts > R73: a draft event can be cancelled",
         "event-cancel.test.ts > R73: an event that has already started can be cancelled",
         "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket"
       ],
-      "check": "205/206 in scope; remaining test needs F9 waitlist route",
-      "commit": "d1b9b4e",
-      "pending": "event-cancel.test.ts > R69 R70 R71 R72 R53 (joins a waitlist: F9)"
+      "check": "event-cancel.test.ts 7/7 green after F9 (f3e6d1a)",
+      "commit": "d1b9b4e"
     }
   },
   {
@@ -1024,11 +1047,12 @@
         "commerce.test.ts > R205: tax rounds to the nearest cent with halves rounded up",
         "commerce.test.ts > R208: a price-0 ticket with a fee is not free: the order is pending",
         "commerce.test.ts > R209: changing price, fee or tax rate doesn't change an existing order",
-        "commerce.test.ts > R212 R214 R215 R216: a refund returns price_paid + tax, never the fee; the ledger summary adds fees and tax"
+        "commerce.test.ts > R212 R214 R215 R216: a refund returns price_paid + tax, never the fee; the ledger summary adds fees and tax",
+        "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket"
       ],
       "check": "check.sh --full green",
       "commit": "f86f290",
-      "pending": "R213 R70 (event-cancel amounts) runs once F12 is in scope; R211 (CSV comps cost 0) has no test (F13 cut)"
+      "pending": "R211 (CSV comps cost 0) has no test (F13 cut)"
     }
   },
   {

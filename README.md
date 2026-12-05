@@ -155,10 +155,10 @@ See `HARNESS.md`.
 | F6 Orders                                                                      | R74–R87, R98–R103          | 33             | passing (`54ace64`) |
 | F7 Mock payments, expiry and order cancellation                                | R88–R96                    | 15             | passing (`54ace64`) |
 | F8 Refunds and ledger                                                          | R104–R115                  | 25             | passing (`aecebc0`) |
-| F9 Waitlist and promotion on released inventory                                | R97, R116–R123             | 18             | not yet             |
+| F9 Waitlist and promotion on released inventory                                | R97, R116–R123             | 18             | passing (`f3e6d1a`) |
 | F10 Check-in and attendee list                                                 | R124–R128                  | 15             | not yet             |
 | F11 Webhooks                                                                   | R140–R153                  | 25             | passing (`fb64fd3`) |
-| F12 Event cancellation cascade                                                 | R69–R73                    | 5              | not yet             |
+| F12 Event cancellation cascade                                                 | R69–R73                    | 5              | passing (`d1b9b4e`) |
 | F13 Attendee CSV import and export                                             | R129–R135                  | 14             | not yet             |
 | F14 Event cover images                                                         | R136–R139                  | 8              | not yet             |
 | F15 Non-functional                                                             | R154–R156, R158            | 8              | not yet             |
@@ -171,7 +171,7 @@ See `HARNESS.md`.
 | F22 Reserved seats                                                             | R217–R230                  | 10             | not yet             |
 | F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | not yet             |
 
-Passing: 12 of 23 features. Generated from
+Passing: 14 of 23 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
