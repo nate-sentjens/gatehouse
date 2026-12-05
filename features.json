@@ -511,8 +511,34 @@
       "refunds-ledger.test.ts > R83 R110: Idempotency-Key is required on refunds (400)",
       "webhooks.test.ts > R144 R111: order.refunded fires on refunds; webhooks only get subscribed types"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "refunds-ledger.test.ts > R104 R106 R107 R108: partial refund returns 201 {refund, order}, voids tickets, restores inventory",
+        "refunds-ledger.test.ts > R104: no token is 401; unknown order is 404",
+        "refunds-ledger.test.ts > R104: ticket_ids missing, empty, or wrong type returns 400",
+        "refunds-ledger.test.ts > R105: a cancelled order cannot be refunded (409 invalid_order_state)",
+        "refunds-ledger.test.ts > R105: a pending order cannot be refunded (409 invalid_order_state)",
+        "refunds-ledger.test.ts > R106: amount is the sum of the refunded tickets' prices across ticket types",
+        "refunds-ledger.test.ts > R108: refunding the remaining tickets makes the order refunded",
+        "refunds-ledger.test.ts > R109 R110: concurrent refunds of the same ticket with different keys: exactly one succeeds",
+        "refunds-ledger.test.ts > R109: a checked-in ticket returns 409 ticket_checked_in and nothing is refunded",
+        "refunds-ledger.test.ts > R109: a ticket from another order returns 400 and nothing is refunded",
+        "refunds-ledger.test.ts > R109: an already-void ticket returns 409 already_refunded and nothing else is refunded",
+        "refunds-ledger.test.ts > R109: refund racing check-in on the same ticket: never both succeed",
+        "refunds-ledger.test.ts > R110: concurrent refunds with the same key refund exactly once",
+        "refunds-ledger.test.ts > R110: same Idempotency-Key and body replays the original refund; one ledger entry",
+        "refunds-ledger.test.ts > R110: same Idempotency-Key with a different body returns 409 idempotency_conflict",
+        "refunds-ledger.test.ts > R112 R114 R111 R93: entries and summary after a payment and a refund",
+        "refunds-ledger.test.ts > R112: summary covers the whole org whatever page is returned",
+        "refunds-ledger.test.ts > R113: a payment entry is unchanged after its order is refunded",
+        "refunds-ledger.test.ts > R115: ledger balances after concurrent buying and refunding",
+        "refunds-ledger.test.ts > R81 R112: free orders write no ledger entry",
+        "refunds-ledger.test.ts > R83 R110: Idempotency-Key is required on refunds (400)"
+      ],
+      "check": "check.sh --full green",
+      "commit": "aecebc0"
+    }
   },
   {
     "id": "F9",
