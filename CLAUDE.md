@@ -12,7 +12,9 @@ before the event (tag `harness-pre-event`). See `HARNESS.md`.
 ## Commands
 - All stack-specific commands live in `.harness/commands.env` (empty key = step skipped).
 - `scripts/check.sh --fast`: typecheck, lint, unit tests.
-- `scripts/check.sh --full`: `--fast`, then contract tests against `APP_URL`.
+- `scripts/check.sh --full`: `--fast`, then the contract tests in scope against
+  `APP_URL`: features with `passes: true` plus the one in `.harness/active-feature`.
+- `scripts/check.sh --all`: `--fast`, then the whole contract suite (the real score).
 - Dev loop: `docker compose up` runs the DB (and app with code reload) at `APP_URL`.
 - A Stop hook runs `check.sh --full` when you finish a turn with changes. If it
   blocks you, fix the failures; don't work around the hook.

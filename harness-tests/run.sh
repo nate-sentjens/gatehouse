@@ -116,6 +116,30 @@ hook_tests() {
   ERR="$(cd "$d" && scripts/check.sh --fast 2>&1)"; RC=$?
   check "11 check.sh with lock + modified tests/contract -> lock failure" "[[ $RC -ne 0 && \"\$ERR\" == *'modified while locked'* ]]"
   rm -rf "$d"
+
+  # 12: contract scope. A fake runner applies -t like vitest; fixtures hold the test list.
+  d="$(mkrepo)"
+  cp "$FIX/contract-features.json" "$d/features.json"
+  setenv "$d" CONTRACT_CMD "node harness-tests/fixtures/fake-contract.cjs"
+  echo 'CONTRACT_LIST_CMD="cat harness-tests/fixtures/contract-list.json"' >> "$d/.harness/commands.env"
+  (cd "$d" && python3 -m http.server 18990 >/dev/null 2>&1 & echo $! > "$d/.srv")
+  setenv "$d" APP_URL "http://127.0.0.1:18990"; sleep 1
+  local ran
+  # shellcheck disable=SC2034  # ERR and ran are read inside check's eval
+  cfull() { ERR="$(cd "$d" && rm -f ran.txt && scripts/check.sh "${1:---full}" 2>&1)"; RC=$?; ran="$(cat "$d/ran.txt" 2>/dev/null)"; }
+  cfull;  check "12a nothing passing or in progress -> contract skipped, exit 0" "[[ $RC -eq 0 && \"\$ERR\" == *'no test in scope'* && -z \"\$ran\" ]]"
+  echo FA > "$d/.harness/active-feature"
+  cfull;  check "12b active FA -> exactly its two tests (nested describe too), not the cross-feature one" \
+    "[[ $RC -eq 0 && \"\$ran\" == \$'FA auth > R1: one\nFA auth > nested > R2: two' ]]"
+  jq '(.[] | select(.id=="FA") | .passes) = true' "$FIX/contract-features.json" > "$d/features.json"
+  echo FB > "$d/.harness/active-feature"
+  cfull;  check "12c FA passing + FB active -> cross-feature and regex-special names run; failing one fails" \
+    "[[ $RC -eq 1 && \$(grep -c . <<<\"\$ran\") -eq 4 && \"\$ran\" == *cross-feature* && \"\$ran\" == *FAILME* && \"\$ran\" != *'no R-id'* ]]"
+  cfull --all; check "12d --all -> whole suite, unscoped" "[[ $RC -eq 1 && \$(grep -c . <<<\"\$ran\") -eq 5 ]]"
+  sed -i.bak 's#^CONTRACT_LIST_CMD=.*#CONTRACT_LIST_CMD="false"#' "$d/.harness/commands.env" && rm -f "$d/.harness/commands.env.bak"
+  cfull;  check "12e test listing fails -> check fails, not silently skipped" "[[ $RC -eq 1 && \"\$ERR\" == *'could not list'* && -z \"\$ran\" ]]"
+  kill "$(cat "$d/.srv")" 2>/dev/null
+  rm -rf "$d"
 }
 
 case "$MODE" in

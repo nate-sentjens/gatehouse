@@ -30,13 +30,14 @@ Data persists across `docker compose restart`. `docker compose down -v` resets i
 
 ## Tests
 
-| What                                                              | Command                                                             |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Unit tests (no DB needed)                                         | `npm test`                                                          |
-| Typecheck, lint, unit                                             | `scripts/check.sh --fast`                                           |
-| The above plus black-box contract tests against the running stack | `scripts/check.sh --full`                                           |
-| Contract tests only                                               | `cd tests/contract && APP_URL=http://localhost:8080 npx vitest run` |
-| Clean clone boots and passes                                      | `scripts/clean-clone-check.sh`                                      |
+| What                                                                    | Command                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Unit tests (no DB needed)                                               | `npm test`                                                          |
+| Typecheck, lint, unit                                                   | `scripts/check.sh --fast`                                           |
+| The above plus contract tests of passing features + the one in progress | `scripts/check.sh --full`                                           |
+| The above plus the whole black-box contract suite                       | `scripts/check.sh --all`                                            |
+| Contract tests only                                                     | `cd tests/contract && APP_URL=http://localhost:8080 npx vitest run` |
+| Clean clone boots and passes                                            | `scripts/clean-clone-check.sh`                                      |
 
 The contract tests in `tests/contract/` are written from `SPEC.md` alone, and
 each test is named with its requirement id.

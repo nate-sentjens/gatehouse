@@ -1,0 +1,7 @@
+[
+  {"name": "FA auth > R1: one", "file": "a.test.ts"},
+  {"name": "FA auth > nested > R2: two", "file": "a.test.ts"},
+  {"name": "FB > R3 R1: cross-feature", "file": "b.test.ts"},
+  {"name": "FB > R3: (special) chars? $ [x] {y} it's | pipe \\ FAILME", "file": "b.test.ts"},
+  {"name": "FB > no R-id in this name", "file": "b.test.ts"}
+]

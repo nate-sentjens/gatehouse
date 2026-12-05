@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Usage: scripts/check.sh --fast|--full
-# Exit: 0 = all ran and passed, 1 = failure,
+# Usage: scripts/check.sh --fast|--full|--all
+#   --fast  typecheck, lint, unit
+#   --full  --fast + the contract tests IN SCOPE: tests whose R-ids all belong to
+#           features that pass (features.json) or to the feature in progress
+#           (.harness/active-feature, written by /slice). The Stop hook runs this.
+#   --all   --fast + the whole contract suite (the real score; /ship uses it).
+# Exit: 0 = all ran and passed (or no contract test in scope yet), 1 = failure,
 #       3 = passed but contract tests skipped (stack not reachable).
 set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -41,11 +46,55 @@ run_step typecheck "${TYPECHECK_CMD:-}"
 run_step lint "${LINT_CMD:-}"
 run_step unit "${UNIT_CMD:-}"
 
+# contract_scope: sets SCOPE_DESC and exports CONTRACT_PATTERN, a vitest -t regex
+# matching exactly the in-scope tests (vitest joins describe and test names
+# with a space). Empty pattern = nothing in scope. A test is in scope only if
+# EVERY R-id in its name is in scope, so cross-feature tests wait for both.
+contract_scope() {
+  local active="" rids
+  [[ -f .harness/active-feature ]] && active="$(tr -d '[:space:]' < .harness/active-feature)"
+  rids="$(jq -r --arg a "$active" '(if type=="array" then . else .features end)
+      | map(select(.passes==true or .id==$a)) | [.[].spec_refs[]?] | unique | join(" ")' features.json)"
+  SCOPE_DESC="passing: $(jq -r '(if type=="array" then . else .features end)
+      | map(select(.passes==true) | .id) | join(",") | if .=="" then "none" else . end' features.json); in progress: ${active:-none}"
+  export CONTRACT_PATTERN=""
+  [[ -z "$rids" ]] && return 0
+  local list out errf listcmd="${CONTRACT_LIST_CMD:-cd tests/contract && npx vitest list --json}"
+  errf="$(mktemp)"
+  # A listing failure (e.g. a test file that doesn't compile) must fail, not empty the scope.
+  if ! list="$(bash -c "$listcmd" 2>"$errf")" \
+     || ! out="$(jq -r --arg r "$rids" '($r | split(" ")) as $ok
+      | [ .[].name
+          | select([scan("\\bR[0-9]+\\b")] as $ids | ($ids | length) > 0 and ($ids | all(. as $x | $ok | index($x))))
+          | gsub("(?<c>[.*+?^${}()|\\[\\]\\\\])"; "\\\(.c)")
+          | gsub(" > "; "(?: > | )") ]
+      | "\(length)", (if length == 0 then "" else "^(?:" + join("|") + ")$" end)' <<<"$list" 2>>"$errf")"; then
+    echo "FAIL contract: could not list contract tests ($listcmd)"
+    { cat "$errf"; echo "$list"; } | tail -n "$MAX_LINES"
+    rm -f "$errf"; FAILED=1; return 1
+  fi
+  rm -f "$errf"
+  CONTRACT_PATTERN="$(sed -n '2p' <<<"$out")"
+  SCOPE_DESC="$SCOPE_DESC; $(sed -n '1p' <<<"$out") tests"
+  return 0
+}
+
 SKIPPED_CONTRACT=0
-if [[ "$MODE" == "--full" ]]; then
+if [[ "$MODE" == "--full" || "$MODE" == "--all" ]]; then
   if curl -fsS -m 3 -o /dev/null "${APP_URL}${HEALTH_PATH:-/health}" 2>/dev/null \
      || curl -sS -m 3 -o /dev/null "${APP_URL}" 2>/dev/null; then
-    run_step contract "APP_URL='$APP_URL' ${CONTRACT_CMD:-}"
+    if [[ "$MODE" == "--all" || ! -f features.json ]]; then
+      run_step contract "APP_URL='$APP_URL' ${CONTRACT_CMD:-}"
+    else
+      if ! contract_scope; then
+        :  # listing failure already reported
+      elif [[ -z "$CONTRACT_PATTERN" ]]; then
+        echo "skip contract: no test in scope ($SCOPE_DESC). check.sh --all runs the whole suite."
+      else
+        echo "contract scope: $SCOPE_DESC"
+        run_step contract "APP_URL='$APP_URL' ${CONTRACT_CMD:-} -t \"\$CONTRACT_PATTERN\""
+      fi
+    fi
   else
     echo "stack not reachable: contract tests skipped (${APP_URL}; start it with docker compose up)"
     SKIPPED_CONTRACT=1

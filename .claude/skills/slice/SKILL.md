@@ -18,18 +18,25 @@ other test, and the evidence is recorded.
 
 **Boundaries:**
 - Only this feature's R-ids. Note other gaps you see; don't fix them here.
+- If the feature's tests fail only because another feature isn't built (e.g.
+  the fixtures register users or create orgs), STOP and tell Nate which
+  feature to slice first.
 - Never edit `tests/contract/**` (locked). If a contract test looks wrong,
   STOP and tell Nate which test and why, quoting SPEC.md.
 - Shared files (schema, router, middleware, compose): keep edits minimal and
   mention them in the commit body (they cause merge conflicts in worktrees).
 
 ## Steps
+0. `echo $ARGUMENTS > .harness/active-feature`. This puts the feature's
+   contract tests in scope for `check.sh --full` and the Stop hook, next to
+   those of every feature already passing. A test naming R-ids of several
+   features runs once all of them are in scope.
 1. Read `features.json` for `$ARGUMENTS`, its `spec_refs` rows in SPEC.md, and
    its contract tests. Read `git log --oneline -20`.
 2. Implement end to end: migration (if needed), validation, authz check
    (owner/share), handler, DB access in a transaction where invariants apply.
    Add unit tests where logic warrants them (pure rules, edge cases).
-3. Run `scripts/check.sh --full`. Iterate until green. If it prints "stack not
+3. Run `scripts/check.sh --full` (it prints the scope). Iterate until green. If it prints "stack not
    reachable", start it (`docker compose up -d --build --wait`) and re-run:
    a skipped contract run is not green.
 4. Run the `spec-reviewer` subagent with: the feature's R-ids, the list of

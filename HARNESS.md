@@ -12,7 +12,7 @@ contract tests, spec review, security review, load smoke, clean-clone boot.
 spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews literals)
           ─▶ /skeleton ─▶ compose, schema, 501 stubs, commands.env, clean-clone ✓
           ─▶ ! contract-unlock ─▶ /contract-tests ─▶ ! contract-lock   (human gate)
-          ─▶ /slice F1 … Fn   (each: code ─▶ check.sh --full ─▶ spec-reviewer ─▶ docs ─▶ commit)
+          ─▶ /slice F2, F3 … Fn   (each: code ─▶ check.sh --full ─▶ spec-reviewer ─▶ docs ─▶ commit)
              └─ security-reviewer every 2–3 slices; load.sh once core works
           ─▶ twist: /spec-delta (record ─▶ impact ─▶ approve ─▶ tests first ─▶ implement)
           ─▶ /ship (clean clone, load, security, docs, export chat logs) ─▶ Nate pushes
@@ -41,7 +41,7 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 | `.claude/agents/security-reviewer.md` | Authn/authz/IDOR, validation, injection, secrets, leakage, limits, config; severities. |
 | `.harness/commands.env` | The only stack-specific file. Empty key = step skipped with a notice. |
 | `.harness/contract-lock` | Present = contract tests locked; holds their hash. |
-| `scripts/check.sh` | `--fast` typecheck/lint/unit; `--full` adds contract tests if `APP_URL` answers. Exit 3 = passed but contract skipped (never cached as green). |
+| `scripts/check.sh` | `--fast` typecheck/lint/unit; `--full` adds the contract tests in scope if `APP_URL` answers; `--all` adds the whole contract suite. Exit 3 = passed but contract skipped (never cached as green). |
 | `scripts/contract-lock.sh`, `contract-unlock.sh` | Human gate, run by Nate with `!` so it is visible in the chat log. |
 | `scripts/clean-clone-check.sh` | Clone HEAD to a temp dir, `docker compose up --build --wait`, contract tests, `down -v`. |
 | `scripts/load.sh`, `load/smoke.js` | k6 (Docker) smoke: <1% failures, no 5xx, p95 < 500 ms. |
@@ -60,6 +60,13 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
 - The Stop hook can be overridden: Claude Code ends the turn after 8
   consecutive blocks (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`). That is intended,
   so Claude can explain something unfixable to Nate.
+- `check.sh --full` (and so the Stop hook) runs only the contract tests in
+  scope: those whose R-ids all belong to features marked `passes: true` or to
+  the feature in `.harness/active-feature` (set by `/slice`). Running the
+  whole suite would block every slice, since every test starts by registering
+  a user and creating an org. Changed at 11:50, after `/contract-tests` hit
+  the Stop-hook block cap against the 501 skeleton. Tests without an R-id in their name only run under `--all`, which
+  `/ship` uses for the real score.
 - Contract tests only count when the stack is reachable; otherwise `check.sh`
   passes the fast checks but the Stop hook doesn't record green.
 - In a workspace that hasn't been trusted, Claude Code ignores the `allow` list

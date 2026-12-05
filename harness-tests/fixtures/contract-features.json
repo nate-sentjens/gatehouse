@@ -1,0 +1,4 @@
+[
+  {"id": "FA", "spec_refs": ["R1", "R2"], "passes": false},
+  {"id": "FB", "spec_refs": ["R3"], "passes": false}
+]
