@@ -17,8 +17,10 @@ not executable, report the item as `SKIPPED (not built)`; don't improvise it.
 ## Checklist (run in order, report each)
 0. **Score:** `scripts/check.sh --all` (the whole contract suite, not just the
    passing features). Report passed/failed counts and each failing R-id.
-1. **Clean clone:** `scripts/clean-clone-check.sh`: fresh clone into a temp
-   dir, `docker compose up -d --build --wait`, contract tests against it, `down -v`.
+1. **Clean clone:** first `docker compose stop` (the dev stack holds the app
+   port), then `scripts/clean-clone-check.sh`: fresh clone into a temp dir,
+   `docker compose up -d --build --wait`, contract tests against it, `down -v`.
+   Afterwards `docker compose up -d --wait` to bring the dev stack back.
 2. **Load:** `scripts/load.sh` (k6 smoke: failure rate < 1%, no 5xx, p95 bound).
    The stack must be up (`docker compose up -d --wait`).
 3. **Security:** `scripts/security.sh` (gitleaks over the repo incl.
