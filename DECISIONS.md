@@ -205,3 +205,32 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 - **Context:** R176 makes every event route 404 for hidden events, but attendees, CSV and covers are built later (F10, F13, F14). Team ids pass a case-insensitive UUID check but are compared with lowercase ids from Postgres.
 - **Decision:** Stubs under `/orgs/{orgId}/events/{eventId}/...` run the D25 access check before answering 501, so a hidden event is already 404. `team_id` (and `parent_team_id`) are lowercased at the boundary. On PATCH, a malformed `team_id` is validated only after the event loads, so a hidden or unknown event stays 404 (D26 order).
 - **Consequence:** The feature slices only replace the 501; access never regresses. An uppercase copy of the current `team_id` is not a move.
+
+## D33. Promo codes: precedence, redemptions, lock order (delta-2: R188–R202)
+
+- **Context:** Addendum B adds codes with a cap and one use per user, under concurrent orders, and doesn't order the new errors.
+- **Decision:** Order create: 404 → every 400 (shape, seats, `max_per_order_exceeded`, `invalid_promo_code` with one fixed message) → 409 `idempotency_conflict` → `sales_closed` → `promo_code_already_used` → `promo_code_exhausted` → `seat_unavailable` → `sold_out`. A redemption is a row tied to the order; a unique partial index allows one live redemption per (code, user) (live = order pending and unexpired, or paid at any point). The counter moves only by `UPDATE ... SET redemptions = redemptions + 1 WHERE max_redemptions IS NULL OR redemptions < max_redemptions` (0 rows → exhausted) and by releases, which run in the same transaction as expiry (sweeper and lazy) or unpaid cancel; refunds never release. Lock order everywhere: idempotency key → ticket types (sorted) → promo code → seats (sorted). Promo create/PATCH on a cancelled event → 409 `event_cancelled`. Routes use the D25 access rule.
+- **Amendments (Nate, on approval):** already-used is checked explicitly before the counter is incremented; the D19 backstop maps the count check to `promo_code_exhausted`, the live-redemption index to `promo_code_already_used` and the code index to `promo_code_taken`. Migration 003 also widens the webhook event-type and delivery-type checks to include `ticket.transferred`.
+- **Consequence:** The cap and one-per-user hold in the database, not in application reads; no lock cycles between orders, the sweeper and cancel.
+
+## D34. Price snapshot, tax rounding, refunded amounts (delta-2: R203–R216)
+
+- **Context:** Tickets are issued at payment, but prices must be fixed at order creation.
+- **Decision:** Each order line snapshots unit price, unit discount, unit fee and unit tax; tickets copy them when issued. Tax = `((price_paid + fee) × bps + 5000) div 10000` in integer math. A void ticket stores `refunded_cents` (refund: price_paid + tax; event cancel: price_paid + fee + tax; comps 0); refund `amount_cents` and ledger refund entries are sums of it. Ledger `fees_cents` = fees charged minus fees refunded by event cancel; `tax_cents` = tax charged minus tax refunded; both over the caller's ledger scope (D27). Waitlist promotions price at promotion time, never with a promo.
+- **Consequence:** Later price, fee or tax changes never touch existing orders; R216 is checkable from tickets alone.
+
+## D35. Seats (delta-2: R217–R230)
+
+- **Decision:** A `seats` table per seated ticket type (label unique on `lower(label)`, status, holding order). Holding is one conditional `UPDATE seats SET status = 'held', order_id = $o WHERE ticket_type_id = $t AND lower(label) = ANY($labels) AND status = 'available'` under the ticket-type row lock; fewer rows than requested → 409 `seat_unavailable` and the transaction rolls back. A seat held by an expired pending order counts as available everywhere (seat map, `remaining`, order create) before the sweeper runs. A label repeated within a line or across merged lines → 400. Each freed seat promotes the first waitlisted user to a pending order for that seat. Fingerprints use lower-cased, sorted labels.
+- **Consequence:** A seat can't be double-held even when two orders overlap; the ticket-type lock keeps `remaining` and seat status consistent.
+
+## D36. Transfers and code visibility (delta-2: R231–R243)
+
+- **Decision:** Lock only the ticket row with `SELECT … FOR UPDATE WHERE id = $1 AND lower(holder_email) = lower($caller)` (no row → 404; the holder is never checked before the lock), then re-check status, event published and `clock_timestamp() < starts_at`, and `transfer_count < 3`, in that order after 404 and 400. Never lock the order, so transfers can't deadlock with refunds (order → tickets). A transfer sets `holder_email`, a new random code, `transfer_count + 1`, and `holder_name` to the recipient's account name or `null` (`tickets.holder_name` becomes nullable; the length check stays). `tickets.price_cents` is renamed to `price_paid_cents` as a column only; every ticket field the original spec defines stays in responses. `code` is shown only to the current holder and to org owners/staff who can see the event; it is omitted from the transfer response, from the buyer's view of tickets someone else holds, and from webhooks.
+- **Consequence:** Concurrent transfer/check-in/refund/transfer resolve on one row lock; the old code simply stops matching (check-in → 404).
+
+## D37. Passing features kept through delta-2
+
+- **Context:** Addendum B changes the wording of R48, R51, R63, R64, R67, R70, R74, R93, R98, R99, R106, R114, R115, R120, R124, R127, R129, R130, R134, R144.
+- **Decision (Nate):** F2–F8, F17 and F18 keep `passes: true`: with `fee_cents` and `tax_rate_bps` defaulting to 0, no seated types and no transfers, none of their existing tests contradicts delta-2. New behaviour is tracked under F20 (fees/tax), F21 (promo codes), F22 (seats) and F23 (transfers). Tests of not-yet-passing features (F9–F13) are updated in Phase B where delta-2 changes them (seat column, cancel amounts, `ticket.transferred`).
+- **Consequence:** Their tests stay in the Stop hook's scope while the delta is built.

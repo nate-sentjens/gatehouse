@@ -214,17 +214,19 @@ describe("F13 CSV export", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type") ?? "").toMatch(/^text\/csv/);
     const rows = parseCsv(new TextDecoder().decode(res.bytes)).filter((r) => r.some((c) => c !== ""));
-    expect(rows[0]).toEqual(["ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"]);
+    // delta-2: R230 the export gains a `seat` column after `ticket_type`.
+    expect(rows[0]).toEqual(["ticket_id", "email", "name", "ticket_type", "seat", "status", "checked_in_at"]);
     const data = rows.slice(1);
     expect(data).toHaveLength(3);
     const byId = new Map(data.map((r) => [r[0], r]));
-    expect(byId.get(t1.id)?.[4]).toBe("void");
-    expect(byId.get(t2.id)?.[4]).toBe("checked_in");
-    expect(byId.get(t2.id)?.[5]).not.toBe("");
-    expect(byId.get(t1.id)?.[5]).toBe("");
+    expect(byId.get(t1.id)?.[5]).toBe("void");
+    expect(byId.get(t2.id)?.[5]).toBe("checked_in");
+    expect(byId.get(t2.id)?.[6]).not.toBe("");
+    expect(byId.get(t1.id)?.[6]).toBe("");
+    expect(byId.get(t1.id)?.[4]).toBe(""); // delta-2: unseated → empty seat
     const comp = data.find((r) => r[1] === "comp@example.com");
     expect(comp?.[2]).toBe("Comp Guest");
-    expect(comp?.[4]).toBe("valid");
+    expect(comp?.[5]).toBe("valid");
     expect(data.every((r) => r[3] === "GA")).toBe(true);
   });
 
@@ -268,6 +270,7 @@ describe("F13 CSV export", () => {
     const res = await getRaw(exportPath(org.id, ev.id), owner.token);
     expect(res.status).toBe(200);
     const rows = parseCsv(new TextDecoder().decode(res.bytes)).filter((r) => r.some((c) => c !== ""));
-    expect(rows).toEqual([["ticket_id", "email", "name", "ticket_type", "status", "checked_in_at"]]);
+    // delta-2: R230 `seat` column after `ticket_type`.
+    expect(rows).toEqual([["ticket_id", "email", "name", "ticket_type", "seat", "status", "checked_in_at"]]);
   });
 });
