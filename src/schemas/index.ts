@@ -111,6 +111,8 @@ export const createOrderBody = z.strictObject({
     )
     .min(1)
     .max(100),
+  // delta-2 (R196): one code per order; unknown codes are 400 invalid_promo_code.
+  promo_code: z.string().min(1).max(64).optional(),
 });
 // R90: any string other than the two test cards is 400 invalid_card (not
 // validation_error), so no length cap here; the 1 MB body limit bounds it.
@@ -163,3 +165,37 @@ export const addTeamMemberBody = z.strictObject({
   user_id: id,
   role: z.enum(["lead", "member"]),
 });
+
+// ---- promo codes (delta-2: R188–R195)
+const promoCode = z.string().regex(/^[A-Za-z0-9-]{4,32}$/, "4 to 32 letters, digits or hyphens");
+const promoWindowEnd = utcTimestamp.nullable();
+
+export const createPromoBody = z
+  .strictObject({
+    code: promoCode,
+    discount_type: z.enum(["percent", "amount"]),
+    // Upper bound for `amount` is a sanity cap at the max ticket price.
+    discount_value: z.int().min(1).max(100_000_000),
+    max_redemptions: z.int().min(1).max(1_000_000_000).nullable().optional(),
+    ticket_type_ids: z.array(id).max(100).optional(),
+    starts_at: utcTimestamp.nullable().optional(),
+    ends_at: promoWindowEnd.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((b) => b.discount_type === "amount" || b.discount_value <= 100, {
+    message: "percent discounts are 1 to 100",
+    path: ["discount_value"],
+  })
+  .refine(
+    (b) => !b.starts_at || !b.ends_at || Date.parse(b.ends_at) > Date.parse(b.starts_at),
+    { message: "ends_at must be after starts_at", path: ["ends_at"] },
+  );
+
+/** R190: only these three; any other field (or none) is 400. */
+export const patchPromoBody = z
+  .strictObject({
+    max_redemptions: z.int().min(1).max(1_000_000_000).nullable().optional(),
+    ends_at: promoWindowEnd.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, { message: "send at least one field" });

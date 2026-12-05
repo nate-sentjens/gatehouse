@@ -130,6 +130,9 @@ erDiagram
     teams ||--o{ team_members : ""
     memberships ||--o{ team_members : "cascade"
     teams |o--o{ events : "team_id (null = no team)"
+    events ||--o{ promo_codes : "code unique per event"
+    promo_codes ||--o{ promo_redemptions : "live only"
+    orders ||--o| promo_redemptions : "while pending or paid"
 
     events {
         uuid org_id
@@ -152,8 +155,18 @@ erDiagram
         int sold_count
         int held_count "check sold + held <= quantity"
     }
+    promo_codes {
+        text code "upper case"
+        int max_redemptions "null = unlimited"
+        int redemptions "check 0 <= redemptions <= max"
+    }
+    promo_redemptions {
+        uuid promo_code_id "UNIQUE (promo_code_id, user_id)"
+        uuid order_id "unique; deleted on release"
+    }
     orders {
         text status
+        text promo_code "upper case or null (delta-2)"
         timestamptz expires_at
         uuid org_id "denormalised"
     }
@@ -223,6 +236,13 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   their ticket types (D17 order) in one transaction. Duplicate refunds of a
   ticket serialise on the order row; refund vs check-in serialises on the
   ticket row, so a ticket is never both void and checked in (D23).
+- **Promo codes (F21, R197–R200).** The code's row lock serialises its
+  redemptions; it is taken after the ticket-type locks (order create, expiry,
+  order cancel and event cancel all lock types first, then codes in id order).
+  The cap is a conditional increment plus a check constraint; one live
+  redemption per user is a plain unique key on rows that exist only while
+  the order is live. Release deletes the row and decrements by what it
+  deleted, so racing releasers never double-count (D33).
 - **Waitlist (F9, R116–R123).** Joins lock the ticket-type row, so
   positions are dense and duplicates serialise (the primary key is the
   backstop). Promotion runs inside every releasing transaction (order

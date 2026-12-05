@@ -17,11 +17,14 @@ export interface OrderRow {
   total_cents: number;
   expires_at: Date | null;
   card_last4: string | null;
+  /** delta-2 (R196): upper case, or null. */
+  promo_code: string | null;
   created_at: Date;
 }
 
 export const ORDER_COLUMNS =
-  "o.id, o.user_id, o.event_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, o.created_at";
+  "o.id, o.user_id, o.event_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, " +
+  "o.promo_code, o.created_at";
 
 export interface OrderItemRow extends UnitPrice {
   order_id: string;
@@ -81,6 +84,7 @@ export function orderView(row: OrderRow, items: OrderItemRow[]) {
       unit_fee_cents: i.unit_fee_cents,
       unit_tax_cents: i.unit_tax_cents,
     })),
+    promo_code: row.promo_code,
     subtotal_cents: totals.subtotal_cents,
     discount_cents: totals.discount_cents,
     fees_cents: totals.fees_cents,

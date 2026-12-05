@@ -3,6 +3,7 @@ import { isoMillis } from "./time.js";
 import { lockTicketTypes } from "./inventory.js";
 import { ORDER_COLUMNS, type OrderRow } from "./orders.js";
 import { emitOrderEvent } from "./webhooks.js";
+import { releaseRedemptions } from "./promo.js";
 
 /**
  * F12: the event-cancel cascade (R69–R72, R213; SPEC §4 "Event cancellation
@@ -84,6 +85,9 @@ export async function cancelEventCascade(
         WHERE id = ANY($1::uuid[])`,
       [pending],
     );
+    // R199: pending orders end unpaid, so their promo redemptions are released
+    // (after the ticket-type locks: types → promo codes).
+    await releaseRedemptions(tx, pending);
   }
 
   // R69, R213: void every remaining ticket, recording what it pays back.

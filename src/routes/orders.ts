@@ -36,6 +36,14 @@ import { priceUnit, type UnitPrice, unitTotal } from "../lib/pricing.js";
 import { emitOrderEvent } from "../lib/webhooks.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
 import { promoteWaitlist } from "../lib/waitlist.js";
+import {
+  appliesTo,
+  findUsablePromo,
+  recordRedemption,
+  releaseRedemptions,
+  redeem,
+  unitDiscount,
+} from "../lib/promo.js";
 
 /** R89, R90: the mock card processor. */
 export const CARD_OK = "4242424242424242";
@@ -60,7 +68,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     const header = req.headers["idempotency-key"];
     const parsed = createOrderBody.safeParse(req.body);
     if (isIdempotencyKey(header) && parsed.success && isUuid(eventId)) {
-      const fp = orderFingerprint(eventId, mergeLines(parsed.data.items));
+      const fp = orderFingerprint(eventId, mergeLines(parsed.data.items), parsed.data.promo_code);
       const replay = await completedResponse(pool, me.userId, "order_create", header, fp);
       if (replay) return reply.status(replay.status).send(replay.body);
     }
@@ -99,12 +107,25 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
         { path: "items", message: `total quantity over ${MAX_UNITS_PER_ORDER}` },
       ]);
     }
-    const fingerprint = orderFingerprint(event.id, lines);
+    // R196 (D33): invalid_promo_code is a 400, so it comes before the key's
+    // 409s; it is checked again under the code's lock inside the transaction.
+    if (body.promo_code !== undefined) {
+      await findUsablePromo(pool, event.id, body.promo_code, ids);
+    }
+    // R201: the code is part of the body for idempotency (case-insensitive).
+    const fingerprint = orderFingerprint(event.id, lines, body.promo_code);
 
     const result = await withTx(pool, async (tx): Promise<StoredResponse> => {
       const prior = await claimKey(tx, me.userId, "order_create", key, fingerprint);
       if (prior) return prior;
-      const created = await createOrder(tx, me, eventId, lines, config.orderHoldSeconds);
+      const created = await createOrder(
+        tx,
+        me,
+        eventId,
+        lines,
+        config.orderHoldSeconds,
+        body.promo_code,
+      );
       const response: StoredResponse = { status: 201, body: created };
       await saveResponse(tx, me.userId, "order_create", key, response);
       return response;
@@ -177,6 +198,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
            FROM order_items i WHERE i.order_id = $1 AND t.id = i.ticket_type_id`,
         [locked.id],
       );
+      await releaseRedemptions(tx, [locked.id]); // R199: cancelled unpaid
       await promoteWaitlist(tx, await orderTicketTypeIds(tx, locked.id));
       const { order: view } = await orderWithTickets(tx, rows[0]!);
       return { order: view };
@@ -238,8 +260,13 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
 function orderFingerprint(
   eventId: string,
   lines: { ticket_type_id: string; quantity: number }[],
+  promoCode?: string,
 ): string {
-  return JSON.stringify({ path: `/api/events/${eventId.toLowerCase()}/orders`, lines });
+  return JSON.stringify({
+    path: `/api/events/${eventId.toLowerCase()}/orders`,
+    lines,
+    promo_code: promoCode?.toUpperCase() ?? null,
+  });
 }
 
 interface Caller {
@@ -286,6 +313,7 @@ async function createOrder(
   eventId: string,
   lines: { ticket_type_id: string; quantity: number }[],
   holdSeconds: number,
+  promoCode?: string,
 ) {
   const event = await publishedEvent(tx, eventId, true);
   const ids = lines.map((l) => l.ticket_type_id);
@@ -312,6 +340,10 @@ async function createOrder(
       throw errors.conflict("sales_closed", "Sales are closed for this ticket type");
     }
   }
+  // R197–R200 (D33): already_used → exhausted, after sales_closed and
+  // before sold_out; under the code's lock, taken after the ticket types'.
+  const promo =
+    promoCode === undefined ? null : await redeem(tx, event.id, promoCode, ids, me.userId);
   for (const l of lines) {
     const t = byId.get(l.ticket_type_id)!;
     if (t.quantity - t.sold_count - t.held_count < l.quantity) {
@@ -323,13 +355,17 @@ async function createOrder(
   // snapshot never changes. R208: free only when the total is 0.
   const units: UnitPrice[] = lines.map((l) => {
     const t = byId.get(l.ticket_type_id)!;
-    return priceUnit(t.price_cents, t.fee_cents, event.tax_rate_bps);
+    // R206: only eligible ticket types are discounted; fees never are.
+    const discount =
+      promo && appliesTo(promo, l.ticket_type_id) ? unitDiscount(promo, t.price_cents) : 0;
+    return priceUnit(t.price_cents, t.fee_cents, event.tax_rate_bps, discount);
   });
   const total = lines.reduce((sum, l, i) => sum + l.quantity * unitTotal(units[i]!), 0);
   const free = total === 0;
   const { rows: orders } = await tx.query<OrderRow>(
-    `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp() + make_interval(secs => $6), $7)
+    `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at,
+                              promo_code)
+     VALUES ($1, $2, $3, $4, $5, clock_timestamp() + make_interval(secs => $6), $7, $8)
      RETURNING ${ORDER_COLUMNS}`,
     [
       me.userId,
@@ -339,6 +375,7 @@ async function createOrder(
       total,
       holdSeconds,
       free ? new Date() : null,
+      promo?.code ?? null,
     ],
   );
   const order = orders[0]!;
@@ -356,6 +393,7 @@ async function createOrder(
       units.map((u) => u.unit_tax_cents),
     ],
   );
+  if (promo) await recordRedemption(tx, promo.id, me.userId, order.id); // R199
   // Guarded counter update; the table's check constraint is the backstop (R82).
   const column = free ? "sold_count" : "held_count";
   await tx.query(

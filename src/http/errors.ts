@@ -10,6 +10,8 @@ export const ERROR_CODES = {
     "unsupported_media_type",
     "team_too_deep",
     "team_cycle",
+    // delta-2 (F21)
+    "invalid_promo_code",
   ],
   401: ["unauthenticated"],
   402: ["payment_declined"],
@@ -34,6 +36,11 @@ export const ERROR_CODES = {
     "already_checked_in",
     "ticket_void",
     "team_not_empty",
+    // delta-2 (F21)
+    "promo_code_taken",
+    "promo_code_exhausted",
+    "promo_code_already_used",
+    "max_redemptions_below_used",
   ],
   413: ["payload_too_large"],
   429: ["rate_limited"],
@@ -151,6 +158,10 @@ const CONSTRAINT_CONFLICTS: Record<string, ConflictCode> = {
   team_members_pkey: "already_member",
   events_team_fk: "team_not_empty",
   teams_parent_fk: "team_not_empty",
+  // delta-2 (D33): handlers check these first; the constraints are the backstop.
+  promo_codes_event_code_key: "promo_code_taken",
+  promo_codes_within_max: "promo_code_exhausted",
+  promo_redemptions_one_per_user: "promo_code_already_used",
 };
 
 /** Constraint-violation SQLSTATEs: unique, foreign key, check, exclusion. */
