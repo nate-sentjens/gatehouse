@@ -8,19 +8,19 @@ migrations under an advisory lock, and then listens on `:8080`. Background
 work runs in the same process: the order-expiry sweeper (every second,
 `src/lib/inventory.ts`) and the webhook dispatcher (F11).
 
-| Path                     | Role                                                                                                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server.ts`          | Entry point: config, DB wait, migrations, listen, graceful shutdown                                                                                                                                             |
-| `src/app.ts`             | Builds the Fastify instance: body parsers, multipart, auth hook, error and 404 handlers, `/api` routes                                                                                                          |
-| `src/http/errors.ts`     | `AppError`, the spec's error codes, and `toErrorResponse`, which maps every thrown value to `{"error":{"code","message"}}` with no internals                                                                    |
-| `src/http/auth.ts`       | `onRequest` hook: Bearer token → session lookup (SHA-256 hash, not expired, not revoked)                                                                                                                        |
-| `src/http/validation.ts` | `parseBody` / `parseQuery` with strict zod schemas                                                                                                                                                              |
-| `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                                                                                            |
-| `src/schemas/`           | One strict schema per request body                                                                                                                                                                              |
-| `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                                                                                        |
-| `src/lib/`               | Helpers: tokens, argon2id password hashing, `user`/`org` serializers, time formatting, org authz (`requireMember`, `requireOwner`), event/ticket-type views and lookups, DST-aware local times (`localtime.ts`) |
-| `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                                                                                            |
-| `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                                                                                      |
+| Path                     | Role                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`          | Entry point: config, DB wait, migrations, listen, graceful shutdown                                                                                                                                                                                                                                           |
+| `src/app.ts`             | Builds the Fastify instance: body parsers, multipart, auth hook, error and 404 handlers, `/api` routes                                                                                                                                                                                                        |
+| `src/http/errors.ts`     | `AppError`, the spec's error codes, and `toErrorResponse`, which maps every thrown value to `{"error":{"code","message"}}` with no internals                                                                                                                                                                  |
+| `src/http/auth.ts`       | `onRequest` hook: Bearer token → session lookup (SHA-256 hash, not expired, not revoked)                                                                                                                                                                                                                      |
+| `src/http/validation.ts` | `parseBody` / `parseQuery` with strict zod schemas                                                                                                                                                                                                                                                            |
+| `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                                                                                                                                                                                          |
+| `src/schemas/`           | One strict schema per request body                                                                                                                                                                                                                                                                            |
+| `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                                                                                                                                                                                      |
+| `src/lib/`               | Helpers: tokens, argon2id password hashing, `user`/`org` serializers, time formatting, org authz (`requireMember`, `requireOwner`), event/ticket-type views and lookups, DST-aware local times (`localtime.ts`), inventory locks and the expiry sweeper (`inventory.ts`), idempotency keys (`idempotency.ts`) |
+| `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                                                                                                                                                                                          |
+| `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                                                                                                                                                                                    |
 
 ## Request flow and error precedence
 
@@ -67,6 +67,72 @@ ascending (oldest first, R15), and a cursor is a signed `seq` bound to one list.
 | `idempotency_keys`                                                     | PK `(user_id, operation, key)`; fingerprint plus stored response                         |
 | `waitlist_entries`                                                     | PK `(ticket_type_id, user_id)`; position = rank by `seq`                                 |
 | `webhooks`, `webhook_events`, `webhook_deliveries`, `webhook_attempts` | Outbox: one logical delivery per `(webhook, event)`; one row per HTTP attempt            |
+
+### Core tables
+
+Webhook and session tables are left out; the table above lists them.
+
+```mermaid
+erDiagram
+    users ||--o{ memberships : "belongs to"
+    orgs ||--o{ memberships : has
+    orgs ||--o{ events : runs
+    events ||--o{ ticket_types : sells
+    users ||--o{ orders : places
+    events ||--o{ orders : "ordered for"
+    orders ||--|{ order_items : "lines (PK order_id, ticket_type_id)"
+    ticket_types ||--o{ order_items : ""
+    orders |o--o{ tickets : issues
+    ticket_types ||--o{ tickets : ""
+    orders ||--o{ refunds : ""
+    refunds ||--|{ refund_tickets : covers
+    tickets ||--o| refund_tickets : "refunded at most once"
+    orders ||--o{ ledger_entries : "one payment"
+    refunds ||--o| ledger_entries : "one refund entry"
+    users ||--o{ idempotency_keys : "PK user, operation, key"
+    ticket_types ||--o{ waitlist_entries : ""
+
+    ticket_types {
+        int quantity
+        int sold_count
+        int held_count "check sold + held <= quantity"
+    }
+    orders {
+        text status
+        timestamptz expires_at
+        uuid org_id "denormalised"
+    }
+    tickets {
+        text code "unique, random"
+        text status "valid | checked_in | void"
+        int price_cents "snapshot"
+    }
+    ledger_entries {
+        text type "payment | refund; append-only"
+        int amount_cents
+    }
+```
+
+## Order lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: create, total > 0 (holds stock)
+    [*] --> paid: create, total = 0 (tickets issued)
+    pending --> paid: pay, card 4242… (tickets + payment entry)
+    pending --> cancelled: cancel (releases hold)
+    pending --> expired: expires_at passed (sweeper or next write)
+    paid --> partially_refunded: refund some tickets
+    paid --> refunded: refund all tickets
+    partially_refunded --> partially_refunded: refund more
+    partially_refunded --> refunded: last tickets refunded
+    cancelled --> [*]
+    expired --> [*]
+    refunded --> [*]
+```
+
+Pay or cancel after `expires_at` returns 409 `invalid_order_state`, even while
+the row still says `pending` (R95, D22).
 
 ## Concurrency
 
@@ -117,3 +183,40 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
 - **State transitions.** Changes such as pending → paid, valid → checked_in and
   valid → void use conditional `UPDATE ... WHERE status = ...` and check the
   number of rows affected.
+
+### Order create and pay
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant A as API
+    participant D as Postgres
+    participant S as Expiry sweeper (1 s)
+
+    C->>A: POST /events/{id}/orders + Idempotency-Key
+    A->>D: completed response for (user, key, fingerprint)?
+    alt same key and body already done
+        D-->>A: stored 201
+        A-->>C: 201 (replay)
+    else new request
+        A->>D: BEGIN, claim key (INSERT ... ON CONFLICT)
+        A->>D: event FOR SHARE
+        A->>D: lock ticket types in id order (FOR UPDATE)
+        A->>D: expire past-due holds on them (clock after lock)
+        A->>D: sales window + stock check, held_count += n
+        A->>D: INSERT order (pending, expires_at), store response, COMMIT
+        A-->>C: 201 {order}
+    end
+
+    C->>A: POST /orders/{id}/pay {card_number}
+    A->>D: BEGIN, order FOR UPDATE
+    A->>D: expires_at > clock_timestamp()? else 409
+    A->>D: lock ticket types in id order
+    A->>D: status paid, held to sold, issue tickets, payment ledger entry, COMMIT
+    A-->>C: 200 {order, tickets}
+
+    loop every second
+        S->>D: lock types of past-due orders, expire them, release held_count
+    end
+```

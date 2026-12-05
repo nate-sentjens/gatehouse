@@ -78,7 +78,22 @@ gets 503 `service_unavailable` with `Retry-After: 1` instead of hanging
 ## Architecture
 
 TypeScript on Node 22, Fastify 5, PostgreSQL 18, with plain SQL migrations that
-run at startup. See `docs/ARCHITECTURE.md` for components, the data model,
+run at startup.
+
+```mermaid
+flowchart LR
+    C[Client] -->|HTTPS JSON /api| F
+    subgraph App["app container (one Node process)"]
+        F["Fastify: auth hook, id guard,<br/>zod validation, routes"]
+        W["Expiry sweeper (1 s)<br/>+ retention pruning"]
+    end
+    F -->|"bounded pool, transactions,<br/>row locks in id order"| P[(PostgreSQL 18)]
+    W --> P
+```
+
+Diagrams in `docs/ARCHITECTURE.md`: [core tables](docs/ARCHITECTURE.md#core-tables),
+[order lifecycle](docs/ARCHITECTURE.md#order-lifecycle),
+[order create and pay](docs/ARCHITECTURE.md#order-create-and-pay). See `docs/ARCHITECTURE.md` for components, the data model,
 request flow and concurrency, and `docs/API.md` for the endpoints as built.
 
 ```
