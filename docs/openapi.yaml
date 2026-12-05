@@ -2656,8 +2656,6 @@ paths:
       description: |-
         Owner or staff who can see the event. Every ticket of the event in every status, oldest first, with the current holder, status and seat. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
 
-        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
-
         Spec: R21, R127, R128, R177, R230, R241.
       security:
       - bearerAuth: []
@@ -2691,11 +2689,9 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
-        '501':
-          $ref: '#/components/responses/NotImplemented'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: stub
+      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/attendees/import:
     parameters:
     - $ref: '#/components/parameters/orgId'

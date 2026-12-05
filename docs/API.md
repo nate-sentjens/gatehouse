@@ -55,7 +55,7 @@ The **Status** column tracks the build. `501` means a stub that returns
 | DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | built: `204`                               |
 | GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | built: `200 {position}`                    |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/check-in`            | owner, staff        | built: `200 {ticket}`                      |
-| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | 501                                        |
+| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | built: `200 {items, next_cursor}`          |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                                        |
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                                        |
 | PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | built: `200 {cover_url}`                   |
@@ -235,3 +235,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
   - A new upload replaces the old cover in place; `cover_url` stays `/api/events/{eventId}/cover`.
 - `GET /api/events/{eventId}/cover` (public) → `200` with the stored bytes and `Content-Type: image/png` or `image/jpeg` (`X-Content-Type-Options: nosniff`, `Cache-Control: no-cache`). 404 when the event isn't published or has no cover.
 - `cover_url` on every event object is `null` until the first upload (R139).
+
+## Attendees (F10: R127, R128)
+
+- `GET /api/orgs/{orgId}/events/{eventId}/attendees` (owner, staff who can see the event; hidden → 404) → `200 {items, next_cursor}`: every ticket of the event in every status, oldest first, as `ticket` objects with the current holder and `code`. `?q=` (≤ 200 chars) matches a case-insensitive substring of `holder_name` or `holder_email`; `%`, `_` and `\` match literally. `limit`/`cursor` as everywhere (R14); a cursor only works with the same event and `q`.
