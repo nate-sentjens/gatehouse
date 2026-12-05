@@ -1,6 +1,6 @@
 import type { Queryable } from "../db/pool.js";
 import { errors } from "../http/errors.js";
-import { memberRole } from "./orgs.js";
+import { canSeeEventId, memberScope } from "./access.js";
 import { isoMillis } from "./time.js";
 
 export type OrderStatus =
@@ -136,7 +136,7 @@ export type OrderAccess = "buyer" | "org_member";
 
 /**
  * R25, R26, R98: who may see an order. The buyer, or an owner/staff of the
- * event's org; everyone else gets 404 (the order's existence never leaks).
+ * event's org who can see the event (R176); everyone else gets 404 (the order's existence never leaks).
  * The caller must have checked the id is a UUID.
  */
 export async function orderAccess(
@@ -145,7 +145,9 @@ export async function orderAccess(
   userId: string,
 ): Promise<OrderAccess> {
   if (order.user_id === userId) return "buyer";
-  if ((await memberRole(db, order.org_id, userId)) !== null) return "org_member";
+  // R176, R178: other org members only for events they can see (D25).
+  const scope = await memberScope(db, order.org_id, userId);
+  if (scope && (await canSeeEventId(db, scope, order.event_id))) return "org_member";
   throw errors.notFound();
 }
 

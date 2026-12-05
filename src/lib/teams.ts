@@ -156,5 +156,6 @@ export function rawTeamRef(body: unknown, field: string): string | null | undefi
       { path: field, message: "must be a team id or null" },
     ]);
   }
-  return value;
+  // Postgres returns UUIDs in lowercase; compare like with like (R181, R182).
+  return value.toLowerCase();
 }

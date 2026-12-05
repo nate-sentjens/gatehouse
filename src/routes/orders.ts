@@ -29,7 +29,8 @@ import {
   type TicketRow,
   ticketView,
 } from "../lib/orders.js";
-import { isUuid, requireMember } from "../lib/orgs.js";
+import { eventScope, visibleEventParams, visibleEventSql } from "../lib/access.js";
+import { isUuid } from "../lib/orgs.js";
 import { generateTicketCode } from "../lib/tokens.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
 
@@ -200,17 +201,18 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
     return toPage(rows, page, scope, config.cursorSecret, ticketView);
   });
 
-  // R101, R18
+  // R101, R18, R177: only orders of events the caller can see.
   app.get<{ Params: { orgId: string } }>("/orgs/:orgId/orders", async (req) => {
     const me = caller(req);
     const { orgId } = req.params;
-    await requireMember(pool, orgId, me.userId);
+    const access = await eventScope(pool, orgId, me.userId);
     const scope = `org-orders:${orgId}`;
     const page = parsePageParams(req.query as Record<string, unknown>, scope, config.cursorSecret);
     const { rows } = await pool.query<OrderRow & { seq: number }>(
-      `SELECT ${ORDER_COLUMNS}, o.seq FROM orders o
-        WHERE o.org_id = $1 AND o.seq > $2 ORDER BY o.seq LIMIT $3`,
-      [orgId, page.afterSeq, page.limit + 1],
+      `SELECT ${ORDER_COLUMNS}, o.seq FROM orders o JOIN events e ON e.id = o.event_id
+        WHERE o.org_id = $1 AND o.seq > $2 AND ${visibleEventSql("e.team_id", 4)}
+        ORDER BY o.seq LIMIT $3`,
+      [orgId, page.afterSeq, page.limit + 1, ...visibleEventParams(access)],
     );
     return pageOfOrders(pool, rows, page, scope, config.cursorSecret);
   });

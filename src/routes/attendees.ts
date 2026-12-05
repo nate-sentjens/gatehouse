@@ -3,11 +3,10 @@ import { withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
 import { parseBody } from "../http/validation.js";
-import { loadOrgEvent } from "../lib/events.js";
+import { visibleOrgEvent } from "../lib/access.js";
 import { TICKET_COLUMNS, type TicketRow, ticketView } from "../lib/orders.js";
-import { requireMember } from "../lib/orgs.js";
 import { checkInBody } from "../schemas/index.js";
-import { stub } from "./stub.js";
+import { eventGuard, stub } from "./stub.js";
 
 /** F10: R124–R128 (check-in, attendees) and F13: R129–R135 (CSV) */
 export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
@@ -19,8 +18,7 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
     async (req) => {
       const { userId } = caller(req);
       const { orgId, eventId } = req.params;
-      await requireMember(pool, orgId, userId);
-      const event = await loadOrgEvent(pool, orgId, eventId);
+      const event = await visibleOrgEvent(pool, orgId, userId, eventId); // R176
       const body = parseBody(checkInBody, req.body);
       return withTx(pool, async (tx) => {
         // The ticket row lock serialises two scanners (R125) and a check-in
@@ -47,7 +45,8 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  stub(app, "GET", "/orgs/:orgId/events/:eventId/attendees", "required");
-  stub(app, "POST", "/orgs/:orgId/events/:eventId/attendees/import", "required");
-  stub(app, "GET", "/orgs/:orgId/events/:eventId/attendees.csv", "required");
+  const guard = eventGuard(pool);
+  stub(app, "GET", "/orgs/:orgId/events/:eventId/attendees", "required", guard);
+  stub(app, "POST", "/orgs/:orgId/events/:eventId/attendees/import", "required", guard);
+  stub(app, "GET", "/orgs/:orgId/events/:eventId/attendees.csv", "required", guard);
 }

@@ -106,12 +106,14 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Events (F4: R28, R48–R62) and ticket types (R63–R68)
 
-`event` is `{id, org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at}`. `ticket_type` is `{id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, remaining, created_at}`. `starts_at`, `ends_at`, `sales_start` and `sales_end` are `YYYY-MM-DDTHH:MM:SSZ`. `cover_url` is `null` until a cover has been uploaded. An event of another org, or an event id that is not a UUID, is 404 on every org route (R12).
+`event` is `{id, org_id, team_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, status, cover_url, created_at}`. `ticket_type` is `{id, event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, remaining, created_at}`. `starts_at`, `ends_at`, `sales_start` and `sales_end` are `YYYY-MM-DDTHH:MM:SSZ`. `cover_url` is `null` until a cover has been uploaded. An event of another org, or an event id that is not a UUID, is 404 on every org route (R12). `team_id` is `null` for an event with no team, and is also returned on the public routes (R179).
 
-- `POST /api/orgs/{orgId}/events` (owner, staff) `{title, description?, timezone, starts_at_local, ends_at_local}` → `201 {event}` with status `draft`. `title` is 1–200 characters, `description` at most 10,000 characters and defaults to `""`. `timezone` must be an IANA name the server knows; anything else → 400 `validation_error`. Local times are `YYYY-MM-DDTHH:MM`, with optional `:SS` and no offset. They are echoed as `YYYY-MM-DDTHH:MM`, with seconds only if non-zero. A time skipped by a DST change → 400 `invalid_local_time`. An ambiguous time resolves to the earlier instant. `ends_at` must be after `starts_at`, else 400 `validation_error`.
-- `GET /api/orgs/{orgId}/events` (member) → `200 {items, next_cursor}`: every status, oldest first.
-- `GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status.
-- `PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff): any subset of the create fields → `200 {event}`. The sent fields are merged with the stored ones and the UTC times are recomputed, so changing `timezone` keeps the local times. Errors, in order: 404, 400 (`validation_error`, `invalid_local_time`), 409 `event_cancelled`.
+**Team-scoped access (F18, delta-1: R172–R182).** Owners, and staff in no team, see every event of the org. Staff in at least one team see only events with no team or whose team is in the subtree of one of their teams; never up or sideways. Every org route that takes an event, or an order of it, answers 404 for an event the caller can't see (get, PATCH, publish, cancel, ticket types, check-in, attendees, CSV, cover, `GET /api/orders/{id}`, pay, cancel). The org event list and org order list are filtered by the same rule. Public routes and a buyer's own orders and tickets ignore teams.
+
+- `POST /api/orgs/{orgId}/events` (owner, staff) `{title, description?, timezone, starts_at_local, ends_at_local, team_id?}` → `201 {event}` with status `draft`. `team_id` is a team id or `null` (default). A well-formed id that isn't a team of this org → 404; a malformed one → 400. Staff in teams may only use `null` or a team in their subtrees, else 403 `forbidden`; owners and staff in no team may use any team of the org. Order: 404 → 404 team → 403 → 400. `title` is 1–200 characters, `description` at most 10,000 characters and defaults to `""`. `timezone` must be an IANA name the server knows; anything else → 400 `validation_error`. Local times are `YYYY-MM-DDTHH:MM`, with optional `:SS` and no offset. They are echoed as `YYYY-MM-DDTHH:MM`, with seconds only if non-zero. A time skipped by a DST change → 400 `invalid_local_time`. An ambiguous time resolves to the earlier instant. `ends_at` must be after `starts_at`, else 400 `validation_error`.
+- `GET /api/orgs/{orgId}/events` (member) → `200 {items, next_cursor}`: every status, oldest first, only events the caller can see.
+- `GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status; 404 if hidden.
+- `PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff): any subset of the create fields → `200 {event}`. The sent fields are merged with the stored ones and the UTC times are recomputed, so changing `timezone` keeps the local times. Changing `team_id` needs the owner role, or leading both the event's current team and the new one; a lead can't move an event to no team; anyone else who can see the event → 403 `forbidden`. Sending the current `team_id` is not a change. Errors, in order: 404 (event hidden or unknown), 404 (`team_id` not a team of the org), 403 (move not allowed), 400 (`validation_error`, `invalid_local_time`), 409 `event_cancelled`.
 - `POST .../events/{eventId}/publish` (owner, staff) → `200 {event}`. An event with no ticket types → 409 `no_ticket_types`. Publishing an already published event → 200, unchanged. A cancelled event → 409 `event_cancelled`.
 - `POST .../events/{eventId}/cancel` (owner) → `200 {event}` with status `cancelled`. Staff → 403 `forbidden`. Cancelling again → 409 `event_cancelled`. Cancellation is permanent. The cascade (voiding tickets, refunds, waitlists) arrives with F12.
 - There is no route to delete an event (R28). `DELETE` → 404.
@@ -135,7 +137,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
   A pending order holds stock for `ORDER_HOLD_SECONDS` and has `tickets: []`. A zero-total order is created `paid`, with tickets and no ledger entry. Replaying the same key with the same body (line order and splitting don't matter) returns the stored response. A failed request doesn't use up its key. Keys are per user and are remembered for 48 h.
 
 - `POST /api/orders/{orderId}/pay` (buyer) `{card_number}` → `200 {order, tickets}`. Errors, in order:
-  - 404: the caller can't see the order.
+  - 404: the caller can't see the order (not the buyer, and not an org member who can see its event).
   - 403: the caller is an org member but not the buyer.
   - 400 `invalid_card`: any number other than the two test cards.
   - 409 `invalid_order_state`: the order is not pending, or is past `expires_at`.
@@ -144,8 +146,8 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
   `4242424242424242` pays the order, stores `card_last4`, issues one ticket per unit and writes one `payment` ledger entry.
 
 - `POST /api/orders/{orderId}/cancel` (buyer) → `200 {order}`. It releases the hold immediately. 403 and 404 work as for pay. A non-pending or expired order → 409 `invalid_order_state`.
-- `GET /api/orders/{orderId}` (buyer, or owner or staff of the event's org) → `200 {order, tickets}`. Anyone else → 404.
-- `GET /api/me/orders`, `GET /api/me/tickets` (tickets whose `holder_email` matches the caller's email, ignoring case), and `GET /api/orgs/{orgId}/orders` (owner or staff) → `200 {items, next_cursor}`, oldest first.
+- `GET /api/orders/{orderId}` (buyer, or owner or staff of the event's org who can see the event) → `200 {order, tickets}`. Anyone else → 404.
+- `GET /api/me/orders`, `GET /api/me/tickets` (tickets whose `holder_email` matches the caller's email, ignoring case), and `GET /api/orgs/{orgId}/orders` (owner or staff; only orders of events the caller can see) → `200 {items, next_cursor}`, oldest first.
 - Ticket `code` is 32 random bytes in base64url. `holder_email` and `holder_name` are the buyer's.
 
 ## Refunds (F8: R104–R111)
@@ -158,7 +160,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 
 ## Check-in (F10: R124–R126; built early with F8)
 
-- `POST /api/orgs/{orgId}/events/{eventId}/check-in` (owner, staff) `{code}` → `200 {ticket}` with status `checked_in` and `checked_in_at`. Second check-in → 409 `already_checked_in`; void ticket → 409 `ticket_void`; unknown code or another event's ticket → 404. The ticket row lock serialises concurrent scans and a refund racing a check-in.
+- `POST /api/orgs/{orgId}/events/{eventId}/check-in` (owner, staff) `{code}` → `200 {ticket}` with status `checked_in` and `checked_in_at`. Second check-in → 409 `already_checked_in`; void ticket → 409 `ticket_void`; unknown code, another event's ticket, or an event hidden from the caller (R176) → 404. The ticket row lock serialises concurrent scans and a refund racing a check-in.
 
 ## Overload
 

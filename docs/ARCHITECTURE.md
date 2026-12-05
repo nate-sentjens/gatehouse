@@ -38,6 +38,8 @@ that order:
    `src/lib/orgs.ts` for org routes). Then it checks the caller's role
    (403), then validates the body with `parseBody` (400), then runs the
    business rules (409).
+   Event-scoped routes call `eventScope` + `loadVisibleEvent` from
+   `src/lib/access.ts` instead of `requireMember` (see below).
 4. **Error handler.** Every throw goes through `toErrorResponse`. Unknown
    errors become a generic 500 `internal_error`; the details are logged and
    never returned.
@@ -45,6 +47,36 @@ that order:
 Logs are JSON lines (pino). `Authorization`, cookies and idempotency keys are
 redacted. Request and response bodies are never logged, so passwords and card
 numbers never appear (R155).
+
+### Team-scoped event access (delta-1, D25)
+
+`src/lib/access.ts` is the only definition of which events a member can
+see. `eventScope` resolves, once per request, the caller's org role and the
+subtrees of their teams (one recursive CTE over `team_members` and
+`teams.parent_team_id`). From that scope:
+
+- `canSeeTeam` / `loadVisibleEvent`: owner, or staff in no team, see all;
+  otherwise `team_id IS NULL` or the team is in a covered subtree. A hidden
+  event is 404 (R176). Used by every `/orgs/{orgId}/events/{eventId}/...`
+  route, including the not-yet-built stubs (attendees, CSV, cover), which
+  check access before answering 501.
+- `visibleEventSql`: the same rule as a SQL predicate with the resolved ids
+  as parameters; the org event list and org order list use it (R177).
+- `orderAccess` (orders): the buyer always (R178); otherwise an org member
+  who can see the order's event; else 404.
+- `leadsTeam` / `ledEventSql`: the same over teams the caller leads (R172);
+  used by event moves (R182) and, with F19, refunds and the ledger.
+
+```mermaid
+flowchart TD
+    R[Event-scoped request] --> M{Org member?}
+    M -- no --> N404[404]
+    M -- yes --> O{Owner, or staff<br/>in no team?}
+    O -- yes --> OK[Allowed]
+    O -- no --> T{"event.team_id null, or in the<br/>subtree of one of the caller's teams?"}
+    T -- yes --> OK
+    T -- no --> H404[404, never 403]
+```
 
 ## Data model
 
@@ -98,6 +130,20 @@ erDiagram
     memberships ||--o{ team_members : "cascade"
     teams |o--o{ events : "team_id (null = no team)"
 
+    events {
+        uuid org_id
+        uuid team_id "null = no team; FK (org_id, team_id)"
+        text status "draft | published | cancelled"
+    }
+    teams {
+        uuid org_id
+        uuid parent_team_id "FK (org_id, parent_team_id)"
+    }
+    team_members {
+        uuid team_id "PK team_id, user_id"
+        uuid user_id "FK (org_id, user_id) to memberships"
+        text role "lead | member"
+    }
     ticket_types {
         int quantity
         int sold_count
@@ -182,6 +228,10 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   once, the second therefore gets 409 `last_owner` (D18).
 - **Event edits vs cancel (R54).** Event and ticket-type writes lock the event
   row, so a cancel and a publish or edit run one after the other (D20).
+- **Event `team_id` (delta-1, D30).** Event create and a PATCH that sends
+  `team_id` take the org row `FOR SHARE` before touching the event row
+  (org → event, the same order everywhere), so a team delete, which holds
+  the org row `FOR UPDATE`, can't race an event into the team it deletes.
 - **Team tree and team membership (delta-1).** Every team create, move or
   delete and every team-member add or remove locks the org row, then checks
   depth (≤ 5), cycles and the first/last-team rule against a tree that can't

@@ -199,3 +199,9 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 - **Context:** Addendum A changes the wording of R18, R19, R21–R23, R25, R26, R46, R48–R51, R112, R140–R143. The /spec-delta skill resets `passes` for changed features.
 - **Decision (Nate):** F2–F8 keep `passes: true`: none of their existing tests contradicts the addendum (plain staff and staff in no team behave as before). The new behaviour is tested and tracked under F17 (teams), F18 (team-scoped access) and F19 (lead powers).
 - **Consequence:** Their tests stay in the Stop hook's scope while the delta is built.
+
+## D32. Hidden events on unbuilt routes; team id casing (delta-1: R176, R181, R182)
+
+- **Context:** R176 makes every event route 404 for hidden events, but attendees, CSV and covers are built later (F10, F13, F14). Team ids pass a case-insensitive UUID check but are compared with lowercase ids from Postgres.
+- **Decision:** Stubs under `/orgs/{orgId}/events/{eventId}/...` run the D25 access check before answering 501, so a hidden event is already 404. `team_id` (and `parent_team_id`) are lowercased at the boundary. On PATCH, a malformed `team_id` is validated only after the event loads, so a hidden or unknown event stays 404 (D26 order).
+- **Consequence:** The feature slices only replace the 501; access never regresses. An uppercase copy of the current `team_id` is not a move.

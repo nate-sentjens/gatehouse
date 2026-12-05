@@ -10,14 +10,22 @@ import {
   type EventRow,
   eventView,
   listTicketTypes,
-  loadOrgEvent,
   TICKET_TYPE_COLUMNS,
   type TicketTypeRow,
   ticketTypeView,
 } from "../lib/events.js";
+import {
+  canSeeTeam,
+  eventScope,
+  type EventScope,
+  leadsTeam,
+  loadVisibleEvent,
+  visibleEventParams,
+  visibleEventSql,
+} from "../lib/access.js";
 import { lockAndReleaseExpiredHolds } from "../lib/inventory.js";
 import { isValidTimeZone, resolveLocalTime } from "../lib/localtime.js";
-import { isUuid, lockOrgRow, requireMember } from "../lib/orgs.js";
+import { isUuid, lockOrgRow } from "../lib/orgs.js";
 import { loadTeam, rawTeamRef } from "../lib/teams.js";
 import {
   createEventBody,
@@ -101,32 +109,58 @@ function checkSalesWindow(start: Date | null, end: Date | null): void {
 const toDate = (v: string | null | undefined): Date | null | undefined =>
   v === undefined ? undefined : v === null ? null : new Date(v);
 
+/**
+ * R182: changing an event's team needs the owner role, or leading the
+ * event's current team and the new one. Leads can't move an event to no team.
+ */
+export function mayMoveEvent(scope: EventScope, from: string | null, to: string | null): boolean {
+  if (scope.role === "owner") return true;
+  return to !== null && leadsTeam(scope, from) && leadsTeam(scope, to);
+}
+
+/** A non-null `team_id` in the body, well-formed or not (decides the D30 org lock). */
+function sendsTeamId(body: unknown): boolean {
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    (body as Record<string, unknown>).team_id != null
+  );
+}
+
 /** F4: R28, R48–R62; F5: R63–R68 (ticket types). Cancel cascade is F12. */
 export async function eventRoutes(app: FastifyInstance): Promise<void> {
   const { pool, config } = app.ctx;
 
-  /** Owner or staff of the org (404 otherwise); returns the event row (404 if not in the org). */
+  /**
+   * Owner or staff of the org (404 otherwise); the event locked FOR UPDATE,
+   * 404 if not in the org or hidden from the caller (R176, D25).
+   */
   async function orgEvent(
     tx: Tx,
     orgId: string,
     userId: string,
     eventId: string,
-  ): Promise<EventRow> {
-    await requireMember(tx, orgId, userId);
-    return loadOrgEvent(tx, orgId, eventId, true);
+  ): Promise<{ scope: EventScope; event: EventRow }> {
+    const scope = await eventScope(tx, orgId, userId);
+    return { scope, event: await loadVisibleEvent(tx, scope, orgId, eventId, true) };
   }
 
-  // R48, R19
+  // R48, R19, R179–R181. Order (D26): 404 → 404 team → 403 → 400.
   app.post<{ Params: OrgParams }>("/orgs/:orgId/events", async (req, reply) => {
     const { userId } = caller(req);
     const { orgId } = req.params;
-    await requireMember(pool, orgId, userId);
+    const scope = await eventScope(pool, orgId, userId);
     const teamRef = rawTeamRef(req.body, "team_id");
     const row = await withTx(pool, async (tx) => {
       // delta-1 (D30): FOR SHARE on the org row, so a team delete can't race this insert.
       if (teamRef) {
         await lockOrgRow(tx, orgId, "share");
         await loadTeam(tx, orgId, teamRef); // R180: 404 if not a team of this org
+        // R181: staff in teams only for teams whose events they would cover.
+        if (!canSeeTeam(scope, teamRef)) {
+          throw errors.forbidden("You can only create events for teams you cover");
+        }
       }
       const body = parseBody(createEventBody, req.body);
       const t = resolveEventTimes(body.timezone, body.starts_at_local, body.ends_at_local);
@@ -151,37 +185,51 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     return reply.status(201).send({ event: eventView(row) });
   });
 
-  // R49: every status, oldest first.
+  // R49: every status, oldest first; R177: only events the caller can see.
   app.get<{ Params: OrgParams }>("/orgs/:orgId/events", async (req) => {
     const { userId } = caller(req);
     const { orgId } = req.params;
-    await requireMember(pool, orgId, userId);
+    const access = await eventScope(pool, orgId, userId);
     const scope = `org-events:${orgId}`;
     const page = parsePageParams(req.query as Record<string, unknown>, scope, config.cursorSecret);
     const { rows } = await pool.query<EventRow & { seq: number }>(
       `SELECT ${EVENT_COLUMNS}, e.seq FROM events e
-        WHERE e.org_id = $1 AND e.seq > $2 ORDER BY e.seq LIMIT $3`,
-      [orgId, page.afterSeq, page.limit + 1],
+        WHERE e.org_id = $1 AND e.seq > $2 AND ${visibleEventSql("e.team_id", 4)}
+        ORDER BY e.seq LIMIT $3`,
+      [orgId, page.afterSeq, page.limit + 1, ...visibleEventParams(access)],
     );
     return toPage(rows, page, scope, config.cursorSecret, eventView);
   });
 
-  // R50: any status.
+  // R50: any status; R176: 404 if hidden.
   app.get<{ Params: EventParams }>("/orgs/:orgId/events/:eventId", async (req) => {
     const { userId } = caller(req);
     const { orgId, eventId } = req.params;
-    await requireMember(pool, orgId, userId);
-    const event = await loadOrgEvent(pool, orgId, eventId);
+    const scope = await eventScope(pool, orgId, userId);
+    const event = await loadVisibleEvent(pool, scope, orgId, eventId);
     const tts = await listTicketTypes(pool, event.id);
     return { event: eventView(event), ticket_types: tts.map(ticketTypeView) };
   });
 
   // R51, R54, R57, R60: merge the sent fields and re-derive UTC times.
+  // R179–R182 (D26): 404 event → 404 team → 403 move → 400 → 409.
   app.patch<{ Params: EventParams }>("/orgs/:orgId/events/:eventId", async (req) => {
     const { userId } = caller(req);
     const { orgId, eventId } = req.params;
     return withTx(pool, async (tx) => {
-      const event = await orgEvent(tx, orgId, userId, eventId);
+      // D30: org row FOR SHARE before the event row (same order as create),
+      // so a team delete can't race an event moving into the team.
+      if (sendsTeamId(req.body)) await lockOrgRow(tx, orgId, "share");
+      const { scope, event } = await orgEvent(tx, orgId, userId, eventId);
+      // After the 404s: a malformed team_id is 400, never ahead of a hidden event (D26).
+      const teamRef = rawTeamRef(req.body, "team_id");
+      const moving = teamRef !== undefined && teamRef !== event.team_id;
+      if (moving) {
+        if (teamRef) await loadTeam(tx, orgId, teamRef); // R180
+        if (!mayMoveEvent(scope, event.team_id, teamRef)) {
+          throw errors.forbidden("Only owners, or leads of both teams, can move this event");
+        }
+      }
       const body = parseBody(patchEventBody, req.body);
       const t = resolveEventTimes(
         body.timezone ?? event.timezone,
@@ -191,7 +239,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       assertNotCancelled(event);
       const { rows } = await tx.query<EventRow>(
         `UPDATE events AS e SET title = $2, description = $3, timezone = $4,
-                starts_at_local = $5, ends_at_local = $6, starts_at = $7, ends_at = $8
+                starts_at_local = $5, ends_at_local = $6, starts_at = $7, ends_at = $8,
+                team_id = $9
           WHERE e.id = $1
           RETURNING ${EVENT_COLUMNS}`,
         [
@@ -203,6 +252,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
           t.ends_at_local,
           t.starts_at,
           t.ends_at,
+          moving ? teamRef : event.team_id,
         ],
       );
       return { event: eventView(rows[0]!) };
@@ -214,7 +264,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     const { userId } = caller(req);
     const { orgId, eventId } = req.params;
     return withTx(pool, async (tx) => {
-      const event = await orgEvent(tx, orgId, userId, eventId);
+      const { event } = await orgEvent(tx, orgId, userId, eventId);
       assertNotCancelled(event);
       if (event.status === "published") return { event: eventView(event) };
       const { rows: tts } = await tx.query(
@@ -237,9 +287,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     const { userId } = caller(req);
     const { orgId, eventId } = req.params;
     return withTx(pool, async (tx) => {
-      const role = await requireMember(tx, orgId, userId);
-      const event = await loadOrgEvent(tx, orgId, eventId, true);
-      if (role !== "owner") throw errors.forbidden("Only owners can cancel events");
+      const { scope, event } = await orgEvent(tx, orgId, userId, eventId);
+      if (scope.role !== "owner") throw errors.forbidden("Only owners can cancel events");
       assertNotCancelled(event);
       const { rows } = await tx.query<EventRow>(
         `UPDATE events AS e SET status = 'cancelled', cancelled_at = now()
@@ -257,7 +306,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       const { userId } = caller(req);
       const { orgId, eventId } = req.params;
       const tt = await withTx(pool, async (tx) => {
-        const event = await orgEvent(tx, orgId, userId, eventId);
+        const { event } = await orgEvent(tx, orgId, userId, eventId);
         const body = parseBody(createTicketTypeBody, req.body);
         const salesStart = toDate(body.sales_start) ?? null;
         const salesEnd = toDate(body.sales_end) ?? null;
@@ -290,7 +339,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       const { userId } = caller(req);
       const { orgId, eventId, ttId } = req.params;
       return withTx(pool, async (tx) => {
-        const event = await orgEvent(tx, orgId, userId, eventId);
+        const { event } = await orgEvent(tx, orgId, userId, eventId);
         if (!isUuid(ttId)) throw errors.notFound();
         const { rows: found } = await tx.query<{ id: string }>(
           "SELECT id FROM ticket_types WHERE id = $1 AND event_id = $2",
