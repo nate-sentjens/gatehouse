@@ -1,0 +1,137 @@
+import { ZodError } from "zod";
+
+/** R11: the only error codes the API may return, by status. */
+export const ERROR_CODES = {
+  400: [
+    "validation_error",
+    "invalid_local_time",
+    "invalid_card",
+    "max_per_order_exceeded",
+    "unsupported_media_type",
+  ],
+  401: ["unauthenticated"],
+  402: ["payment_declined"],
+  403: ["forbidden"],
+  404: ["not_found"],
+  409: [
+    "email_taken",
+    "slug_taken",
+    "already_member",
+    "last_owner",
+    "no_ticket_types",
+    "event_cancelled",
+    "quantity_below_sold",
+    "sold_out",
+    "sales_closed",
+    "idempotency_conflict",
+    "invalid_order_state",
+    "already_refunded",
+    "ticket_checked_in",
+    "not_sold_out",
+    "already_on_waitlist",
+    "already_checked_in",
+    "ticket_void",
+  ],
+  413: ["payload_too_large"],
+  429: ["rate_limited"],
+  // Not in the spec: used only by skeleton stubs and unexpected failures.
+  500: ["internal_error"],
+  501: ["not_implemented"],
+} as const;
+
+type CodesByStatus = typeof ERROR_CODES;
+export type ErrorStatus = keyof CodesByStatus;
+export type ErrorCode = CodesByStatus[ErrorStatus][number];
+export type ConflictCode = CodesByStatus[409][number];
+export type BadRequestCode = CodesByStatus[400][number];
+
+/** R10: `{"error": {"code", "message"}}`, plus optional field details on 400s. */
+export interface ErrorBody {
+  error: { code: ErrorCode; message: string; details?: FieldIssue[] };
+}
+
+export interface FieldIssue {
+  path: string;
+  message: string;
+}
+
+/** An expected failure that maps straight onto the spec's error shape. */
+export class AppError extends Error {
+  constructor(
+    readonly status: ErrorStatus,
+    readonly code: ErrorCode,
+    message: string,
+    readonly details?: FieldIssue[],
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+export const errors = {
+  validation: (message = "Invalid input", details?: FieldIssue[]) =>
+    new AppError(400, "validation_error", message, details),
+  badRequest: (code: BadRequestCode, message: string) => new AppError(400, code, message),
+  unauthenticated: (message = "Authentication required") =>
+    new AppError(401, "unauthenticated", message),
+  paymentDeclined: () => new AppError(402, "payment_declined", "Payment was declined"),
+  forbidden: (message = "You are not allowed to perform this action") =>
+    new AppError(403, "forbidden", message),
+  notFound: (message = "Resource not found") => new AppError(404, "not_found", message),
+  conflict: (code: ConflictCode, message: string) => new AppError(409, code, message),
+  payloadTooLarge: (message = "Request is too large") =>
+    new AppError(413, "payload_too_large", message),
+  rateLimited: (message = "Too many requests; try again later") =>
+    new AppError(429, "rate_limited", message),
+  notImplemented: () => new AppError(501, "not_implemented", "Not implemented yet"),
+};
+
+export function zodIssues(err: ZodError): FieldIssue[] {
+  return err.issues.map((i) => ({
+    path: i.path.map(String).join(".") || "(body)",
+    message: i.message,
+  }));
+}
+
+/** Fastify/framework errors carry `code` (FST_*) and `statusCode`. */
+interface FrameworkError {
+  code?: unknown;
+  statusCode?: unknown;
+}
+
+/**
+ * Map any thrown value onto a status and spec-shaped body. Never leaks stack
+ * traces, SQL errors or framework internals (CLAUDE.md security baseline).
+ */
+export function toErrorResponse(err: unknown): { status: number; body: ErrorBody } {
+  if (err instanceof AppError) {
+    const body: ErrorBody = { error: { code: err.code, message: err.message } };
+    if (err.details && err.details.length > 0) body.error.details = err.details;
+    return { status: err.status, body };
+  }
+  if (err instanceof ZodError) {
+    return toErrorResponse(errors.validation("Invalid input", zodIssues(err)));
+  }
+
+  const fw = (err ?? {}) as FrameworkError;
+  const code = typeof fw.code === "string" ? fw.code : "";
+  const statusCode = typeof fw.statusCode === "number" ? fw.statusCode : 500;
+
+  if (
+    code === "FST_ERR_CTP_BODY_TOO_LARGE" ||
+    code === "FST_REQ_FILE_TOO_LARGE" ||
+    statusCode === 413
+  ) {
+    return toErrorResponse(errors.payloadTooLarge());
+  }
+  if (statusCode === 404) return toErrorResponse(errors.notFound());
+  if (statusCode === 429) return toErrorResponse(errors.rateLimited());
+  if (statusCode >= 400 && statusCode < 500) {
+    // Bad JSON, unsupported content type, malformed multipart, bad URL encoding, …
+    return toErrorResponse(errors.validation("Malformed request"));
+  }
+  return {
+    status: 500,
+    body: { error: { code: "internal_error", message: "Internal server error" } },
+  };
+}

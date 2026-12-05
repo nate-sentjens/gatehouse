@@ -1,0 +1,114 @@
+import { z } from "zod";
+import {
+  email,
+  id,
+  localDateTime,
+  personName,
+  role,
+  utcTimestamp,
+  WEBHOOK_EVENT_TYPES,
+} from "./common.js";
+
+/**
+ * Request body schemas, one per route that takes a body. All are strict:
+ * unknown fields are a 400 (DECISIONS D1). Handlers call
+ * `parseBody(schema, req.body)` after auth and resource checks (R13).
+ */
+
+// ---- auth (R29, R30, R33)
+export const registerBody = z.strictObject({
+  email,
+  password: z.string().min(10).max(1024),
+  name: personName,
+});
+export const loginBody = z.strictObject({
+  email: z.string().max(254),
+  password: z.string().max(1024),
+});
+
+// ---- orgs and members (R39, R40, R44, R45)
+export const createOrgBody = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  slug: z.string().regex(/^[a-z0-9-]{3,40}$/, "3 to 40 lowercase letters, digits or hyphens"),
+});
+export const addMemberBody = z.strictObject({ email, role });
+export const patchMemberBody = z.strictObject({ role });
+
+// ---- events (R48, R51, R55–R60)
+const eventFields = {
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(10_000),
+  timezone: z.string().min(1).max(64),
+  starts_at_local: localDateTime,
+  ends_at_local: localDateTime,
+};
+export const createEventBody = z.strictObject({
+  ...eventFields,
+  description: eventFields.description.optional(),
+});
+export const patchEventBody = z.strictObject({
+  title: eventFields.title.optional(),
+  description: eventFields.description.optional(),
+  timezone: eventFields.timezone.optional(),
+  starts_at_local: eventFields.starts_at_local.optional(),
+  ends_at_local: eventFields.ends_at_local.optional(),
+});
+
+// ---- ticket types (R63–R66)
+const ticketTypeFields = {
+  name: z.string().trim().min(1).max(200),
+  price_cents: z.int().min(0).max(100_000_000),
+  quantity: z.int().min(1).max(1_000_000),
+  max_per_order: z.int().min(1).max(1000),
+  sales_start: utcTimestamp.nullable(),
+  sales_end: utcTimestamp.nullable(),
+};
+export const createTicketTypeBody = z.strictObject({
+  name: ticketTypeFields.name,
+  price_cents: ticketTypeFields.price_cents,
+  quantity: ticketTypeFields.quantity,
+  max_per_order: ticketTypeFields.max_per_order.optional(),
+  sales_start: ticketTypeFields.sales_start.optional(),
+  sales_end: ticketTypeFields.sales_end.optional(),
+});
+export const patchTicketTypeBody = z.strictObject({
+  name: ticketTypeFields.name.optional(),
+  price_cents: ticketTypeFields.price_cents.optional(),
+  quantity: ticketTypeFields.quantity.optional(),
+  max_per_order: ticketTypeFields.max_per_order.optional(),
+  sales_start: ticketTypeFields.sales_start.optional(),
+  sales_end: ticketTypeFields.sales_end.optional(),
+});
+
+// ---- orders and payments (R74, R78, R88)
+export const createOrderBody = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        ticket_type_id: id,
+        // Upper bound is only a sanity cap; max_per_order (<= 1000) gives the specific 400.
+        quantity: z.int().min(1).max(1_000_000),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+export const payBody = z.strictObject({ card_number: z.string().max(64) });
+
+// ---- refunds (R104)
+export const refundBody = z.strictObject({
+  ticket_ids: z.array(id).min(1).max(1000),
+});
+
+// ---- check-in (R124)
+export const checkInBody = z.strictObject({ code: z.string().min(1).max(256) });
+
+// ---- webhooks (R140, R144, R151)
+export const createWebhookBody = z.strictObject({
+  url: z.string().min(1).max(2048),
+  events: z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1).max(WEBHOOK_EVENT_TYPES.length),
+});
+
+// ---- query strings (non-strict; pagination is parsed separately)
+export const publicEventsQuery = z.object({ org: z.string().max(64).optional() });
+export const attendeesQuery = z.object({ q: z.string().max(200).optional() });

@@ -1,0 +1,86 @@
+# Architecture
+
+## Components
+
+A single Node.js process (Fastify 5, TypeScript) plus PostgreSQL 18, both
+started by `docker compose up`. The app waits for the DB, applies SQL
+migrations under an advisory lock, and then listens on `:8080`. Background
+work runs in the same process: the order-expiry sweeper (F7) and the webhook
+dispatcher (F11).
+
+| Path                     | Role                                                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server.ts`          | Entry point: config, DB wait, migrations, listen, graceful shutdown                                                                          |
+| `src/app.ts`             | Builds the Fastify instance: body parsers, multipart, auth hook, error and 404 handlers, `/api` routes                                       |
+| `src/http/errors.ts`     | `AppError`, the spec's error codes, and `toErrorResponse`, which maps every thrown value to `{"error":{"code","message"}}` with no internals |
+| `src/http/auth.ts`       | `onRequest` hook: Bearer token → session lookup (SHA-256 hash, not expired, not revoked)                                                     |
+| `src/http/validation.ts` | `parseBody` / `parseQuery` with strict zod schemas                                                                                           |
+| `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                         |
+| `src/schemas/`           | One strict schema per request body                                                                                                           |
+| `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                     |
+| `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                         |
+| `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                   |
+
+## Request flow and error precedence
+
+The spec requires 401 → 404 → 403 → 400 → 409 (R13), so the stages run in
+that order:
+
+1. **onRequest: auth.** Routes are authenticated unless they set
+   `config: { auth: "none" }`. A missing, invalid, expired or revoked token
+   gets 401 before the body is read.
+2. **Body parsing never fails.** Invalid JSON, or a content type the route
+   doesn't accept, becomes a sentinel value. A body over 1 MB is rejected with
+   413 at this stage.
+3. **Handler.** It loads the resource and checks tenancy, which gives 404 to
+   non-members and for missing resources. Then it checks the caller's role
+   (403), then validates the body with `parseBody` (400), then runs the
+   business rules (409).
+4. **Error handler.** Every throw goes through `toErrorResponse`. Unknown
+   errors become a generic 500 `internal_error`; the details are logged and
+   never returned.
+
+Logs are JSON lines (pino). `Authorization`, cookies and idempotency keys are
+redacted. Request and response bodies are never logged, so passwords and card
+numbers never appear (R155).
+
+## Data model
+
+See `migrations/001_init.sql`. Every list table has
+`seq bigint generated always as identity`. Lists are ordered by `seq`
+ascending (oldest first, R15), and a cursor is a signed `seq` bound to one list.
+
+| Table                                                                  | Notes                                                                                    |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `users`                                                                | Unique `lower(email)` (R34)                                                              |
+| `sessions`                                                             | `token_hash` (SHA-256), `expires_at` (24 h), `revoked_at` (logout)                       |
+| `login_failures`                                                       | Sliding-window lockout per lowercased email (R37)                                        |
+| `orgs`, `memberships`                                                  | `slug` unique with a regex check; PK `(org_id, user_id)`; `role` check                   |
+| `events`, `event_covers`                                               | Local and UTC times; `ends_at > starts_at` check; status enum                            |
+| `ticket_types`                                                         | `sold_count`, `held_count`, and the check `sold_count + held_count <= quantity`          |
+| `orders`, `order_items`                                                | Status enum; `org_id` denormalised for the org order list; unit price snapshot           |
+| `tickets`                                                              | `code` unique and random; status enum; `price_cents` snapshot; `order_id` null for comps |
+| `refunds`, `refund_tickets`                                            | `ticket_id` unique, so a ticket is refunded at most once                                 |
+| `ledger_entries`                                                       | Append-only (a trigger blocks UPDATE and DELETE); one `payment` per order                |
+| `idempotency_keys`                                                     | PK `(user_id, operation, key)`; fingerprint plus stored response                         |
+| `waitlist_entries`                                                     | PK `(ticket_type_id, user_id)`; position = rank by `seq`                                 |
+| `webhooks`, `webhook_events`, `webhook_deliveries`, `webhook_attempts` | Outbox: one logical delivery per `(webhook, event)`; one row per HTTP attempt            |
+
+## Concurrency
+
+The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
+
+- **No overselling (R82).** Inventory changes are guarded single-row updates on
+  `ticket_types` inside the order's transaction, such as
+  `held_count = held_count + n WHERE sold_count + held_count + n <= quantity`.
+  The check constraint is the backstop.
+- **Exactly once.** Unique keys give exactly-once behaviour for payment ledger
+  entries, refunded tickets, waitlist membership and webhook deliveries.
+- **Idempotency.** The key row is inserted in the same transaction as the work.
+  A concurrent duplicate blocks on the primary key, then either replays the
+  committed response or proceeds if the first transaction rolled back.
+- **Last owner (R47).** Membership changes lock the org row (`FOR UPDATE`)
+  before counting owners.
+- **State transitions.** Changes such as pending → paid, valid → checked_in and
+  valid → void use conditional `UPDATE ... WHERE status = ...` and check the
+  number of rows affected.

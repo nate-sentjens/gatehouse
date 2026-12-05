@@ -1,0 +1,16 @@
+.git
+.claude
+.harness
+.githooks
+node_modules
+dist
+coverage
+tests
+harness-tests
+load
+spec
+docs
+chat-logs
+*.md
+.env
+.env.*

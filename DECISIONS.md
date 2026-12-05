@@ -57,3 +57,21 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 ## D13. Purchased-ticket holder name (R127, R128, R134)
 - **Decision:** `holder_name` on a purchased ticket is the buyer's name at the time of purchase.
 - **Consequence:** Attendee search and the CSV export work for every ticket, not just imported ones.
+
+## D14. Stack: TypeScript, Fastify, PostgreSQL (all)
+- **Context:** The spec allows any stack. The parts that cost the most points are concurrency (overselling, double payment, ledger balance) and security.
+- **Decision:** Node 22 with TypeScript and Fastify 5, PostgreSQL 18 through `pg` with parameterized SQL only, plain SQL migrations applied at startup under an advisory lock, zod for input validation, `@node-rs/argon2` for password hashing, and `temporal-polyfill` for time zones (its `disambiguation: "reject"` and `"earlier"` options match R58 and R59 exactly).
+- **Consequence:** Invariants live in Postgres constraints and transactions rather than in app memory. The app is a single process, and background workers (expiry, webhooks) run inside it.
+
+## D15. Validation runs inside handlers, not in Fastify's schema stage (R13)
+- **Context:** Fastify validates bodies before handlers run, so an invalid body sent to another tenant's resource would get 400 instead of the required 404.
+- **Decision:** Body parsing never throws: invalid JSON or an unsupported content type becomes a sentinel value. Authentication runs in `onRequest`, so 401 comes first. Each handler loads the resource and checks tenancy (404), then checks the role (403), then calls `parseBody` with a strict zod schema (400), then applies business rules (409). Only an oversized body (413) is rejected before the handler runs.
+- **Consequence:** The precedence 401 → 404 → 403 → 400 → 409 holds on every route. Every handler must follow this order.
+
+## D16. List ordering and cursors (R14–R16)
+- **Decision:** Every list table has an identity `seq` column. Lists are ordered by `seq` ascending. A cursor is `base64url({scope, seq})` plus an HMAC, and the scope ties it to one list (for example one org's events). A cursor that is tampered with, belongs to another list, or is garbled returns 400. The HMAC key comes from `CURSOR_SECRET`, or is generated randomly at startup.
+- **Consequence:** Ordering is stable even when timestamps are equal. Cursors become invalid when the app restarts unless `CURSOR_SECRET` is set, which is acceptable for this API.
+
+## D17. Inventory counters on ticket types (R67, R68, R82)
+- **Decision:** `ticket_types.sold_count` and `held_count` are kept up to date in the same transaction as every change to tickets or orders. A check constraint enforces `sold_count + held_count <= quantity`. Before any code reads or reserves inventory, pending orders past their `expires_at` are released (see D8).
+- **Consequence:** Overselling is impossible even if application code has a bug. `remaining` is computed from the counters, not with a `COUNT(*)`, which keeps reads fast for R154. A `quantity` PATCH that would break the constraint returns 409 `quantity_below_sold`.

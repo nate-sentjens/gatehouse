@@ -28,18 +28,7 @@
   {
     "id": "F2",
     "title": "Register, log in, log out, tokens, login rate limit",
-    "spec_refs": [
-      "R29",
-      "R30",
-      "R31",
-      "R32",
-      "R33",
-      "R34",
-      "R35",
-      "R36",
-      "R37",
-      "R38"
-    ],
+    "spec_refs": ["R29", "R30", "R31", "R32", "R33", "R34", "R35", "R36", "R37", "R38"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -101,14 +90,7 @@
   {
     "id": "F5",
     "title": "Ticket types and remaining inventory",
-    "spec_refs": [
-      "R63",
-      "R64",
-      "R65",
-      "R66",
-      "R67",
-      "R68"
-    ],
+    "spec_refs": ["R63", "R64", "R65", "R66", "R67", "R68"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -145,17 +127,7 @@
   {
     "id": "F7",
     "title": "Mock payments, expiry and order cancellation",
-    "spec_refs": [
-      "R88",
-      "R89",
-      "R90",
-      "R91",
-      "R92",
-      "R93",
-      "R94",
-      "R95",
-      "R96"
-    ],
+    "spec_refs": ["R88", "R89", "R90", "R91", "R92", "R93", "R94", "R95", "R96"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -184,17 +156,7 @@
   {
     "id": "F9",
     "title": "Waitlist and promotion on released inventory",
-    "spec_refs": [
-      "R97",
-      "R116",
-      "R117",
-      "R118",
-      "R119",
-      "R120",
-      "R121",
-      "R122",
-      "R123"
-    ],
+    "spec_refs": ["R97", "R116", "R117", "R118", "R119", "R120", "R121", "R122", "R123"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -202,13 +164,7 @@
   {
     "id": "F10",
     "title": "Check-in and attendee list",
-    "spec_refs": [
-      "R124",
-      "R125",
-      "R126",
-      "R127",
-      "R128"
-    ],
+    "spec_refs": ["R124", "R125", "R126", "R127", "R128"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -239,13 +195,7 @@
   {
     "id": "F12",
     "title": "Event cancellation cascade",
-    "spec_refs": [
-      "R69",
-      "R70",
-      "R71",
-      "R72",
-      "R73"
-    ],
+    "spec_refs": ["R69", "R70", "R71", "R72", "R73"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -253,15 +203,7 @@
   {
     "id": "F13",
     "title": "Attendee CSV import and export",
-    "spec_refs": [
-      "R129",
-      "R130",
-      "R131",
-      "R132",
-      "R133",
-      "R134",
-      "R135"
-    ],
+    "spec_refs": ["R129", "R130", "R131", "R132", "R133", "R134", "R135"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -269,12 +211,7 @@
   {
     "id": "F14",
     "title": "Event cover images",
-    "spec_refs": [
-      "R136",
-      "R137",
-      "R138",
-      "R139"
-    ],
+    "spec_refs": ["R136", "R137", "R138", "R139"],
     "tests": [],
     "passes": false,
     "evidence": null
@@ -282,12 +219,7 @@
   {
     "id": "F15",
     "title": "Non-functional: performance, secrets hygiene, config, submission docs",
-    "spec_refs": [
-      "R154",
-      "R155",
-      "R156",
-      "R158"
-    ],
+    "spec_refs": ["R154", "R155", "R156", "R158"],
     "tests": [],
     "passes": false,
     "evidence": null

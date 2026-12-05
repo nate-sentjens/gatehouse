@@ -1,0 +1,56 @@
+# `docker compose up` starts everything. No .env needed: every value below is a
+# non-secret local-dev default and can be overridden from the shell environment.
+# Dev loop with rebuild-on-change: `docker compose watch`.
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: gatehouse
+      POSTGRES_DB: gatehouse
+      # Local-dev default, not a secret. The DB port is not published to the host.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gatehouse-local-dev}
+    volumes:
+      - dbdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatehouse -d gatehouse"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://gatehouse:${POSTGRES_PASSWORD:-gatehouse-local-dev}@db:5432/gatehouse
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ORDER_HOLD_SECONDS: ${ORDER_HOLD_SECONDS:-600}
+      WEBHOOK_RETRY_BASE_SECONDS: ${WEBHOOK_RETRY_BASE_SECONDS:-2}
+      WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    develop:
+      watch:
+        - action: rebuild
+          path: ./src
+        - action: rebuild
+          path: ./migrations
+        - action: rebuild
+          path: ./package-lock.json
+
+volumes:
+  dbdata:
