@@ -61,10 +61,20 @@ done
     kind="main"
     [[ "$rel" == */subagents/* ]] && kind="subagent"
     [[ "$rel" == worktree-* ]] && kind="worktree${kind/main/}"
-    sid="$(jq -r 'select(.sessionId) | .sessionId' "$f" 2>/dev/null | head -n1)"
-    ts="$(jq -r 'select(.timestamp) | .timestamp' "$f" 2>/dev/null | head -n1)"
-    first="$(jq -r 'select(.type=="user" and (.message.content|type)=="string") | .message.content' "$f" 2>/dev/null \
-      | grep -v '^<' | head -n1 | tr '\n|' '  ' | cut -c1-80)"
+    sid="$(jq -r 'select(.sessionId) | .sessionId' "$f" 2>/dev/null | head -n1 || true)"
+    ts="$(jq -r 'select(.timestamp) | .timestamp' "$f" 2>/dev/null | head -n1 || true)"
+    # First thing the user typed: a skill invocation renders as "/name args";
+    # otherwise the first line that isn't a system tag. Never fails the export.
+    first="$(jq -rn '[inputs
+        | select(.type=="user" and (.isMeta|not))
+        | .message.content
+        | if type=="string" then . elif type=="array" then (map(select(.type=="text")|.text)|join("\n")) else "" end
+        | select(length>0)
+        | if test("<command-name>") then
+            ((capture("<command-name>(?<n>[^<]*)</command-name>")? // {n:""}).n) + " "
+            + ((capture("<command-args>(?<a>[^<]*)</command-args>")? // {a:""}).a)
+          else (split("\n") | map(select((test("^\\s*<")|not) and length>0)) | .[0] // empty) end
+        | select(length>0)] | .[0] // ""' "$f" 2>/dev/null | head -n1 | tr '\n|' '  ' | cut -c1-80 || true)"
     echo "| \`$rel\` | $kind | ${sid:0:8} | $ts | $first |"
   done
 } > "$OUT/README.md"
