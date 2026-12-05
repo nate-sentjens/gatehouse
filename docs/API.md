@@ -58,8 +58,8 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | 501                                        |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                                        |
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                                        |
-| PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | 501                                        |
-| GET    | `/api/events/{eventId}/cover`                            | none                | 501                                        |
+| PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | built: `200 {cover_url}`                   |
+| GET    | `/api/events/{eventId}/cover`                            | none                | built: `200` image bytes                   |
 | POST   | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `201 {webhook, secret}`             |
 | GET    | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `200` list                          |
 | DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner, owning lead  | built: `204`                               |
@@ -226,3 +226,12 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 - Errors in order: 404 → 400 → 409 `ticket_void` → `ticket_checked_in` → `transfer_closed` (event not published, or it has started) → `transfer_limit_reached` (already 3 transfers).
 - A transfer sets `holder_email`, issues a new `code` (the old one checks in as 404), and adds 1 to `transfer_count`. `id`, order, seat and prices stay the same. It fires `ticket.transferred` with `{ticket (no code), from_email, to_email}`.
 - Who sees `code`: the current holder (`GET /api/tickets/{id}`, `GET /api/me/tickets`) and org owners/staff who can see the event. `GET /api/orders/{orderId}` shows the buyer every ticket of the order, without `code` for tickets someone else holds. Tickets now carry `transfer_count` and `seat` (`null` until seated types exist, F22).
+
+## Cover images (F14: R136–R139)
+
+- `PUT /api/orgs/{orgId}/events/{eventId}/cover` (owner, staff who can see the event; hidden → 404), `multipart/form-data` with one `file` part → `200 {cover_url}`.
+  - The type comes from the file's first bytes (PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`), never from the filename or the part's `Content-Type`. Anything else → 400 `unsupported_media_type`. No `file` part → 400 `validation_error`.
+  - Over 5,242,880 bytes → 413 `payload_too_large`. Cancelled event → 409 `event_cancelled`. Order: 401 → 404 → 400/413 → 409.
+  - A new upload replaces the old cover in place; `cover_url` stays `/api/events/{eventId}/cover`.
+- `GET /api/events/{eventId}/cover` (public) → `200` with the stored bytes and `Content-Type: image/png` or `image/jpeg` (`X-Content-Type-Options: nosniff`, `Cache-Control: no-cache`). 404 when the event isn't published or has no cover.
+- `cover_url` on every event object is `null` until the first upload (R139).

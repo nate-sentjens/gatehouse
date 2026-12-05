@@ -46,13 +46,13 @@ describe("app wiring", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("public routes skip auth (stubs answer 501 until implemented)", async () => {
+  it("public routes skip auth (the cover GET reaches its handler without a token)", async () => {
     const res = await app.inject({
       method: "GET",
-      url: "/api/events/00000000-0000-4000-8000-000000000000/cover",
+      url: "/api/events/not-a-uuid/cover",
     });
-    expect(res.statusCode).toBe(501);
-    expect(res.json().error.code).toBe("not_implemented");
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe("not_found");
   });
 
   it("R11: oversized JSON bodies are 413 payload_too_large", async () => {

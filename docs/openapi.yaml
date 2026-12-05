@@ -2816,8 +2816,6 @@ paths:
       description: |-
         Owner or staff who can see the event. PNG or JPEG only, detected from the file's bytes (not filename or Content-Type). A new upload replaces the old one. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
 
-        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
-
         Spec: R21, R136, R137.
       security:
       - bearerAuth: []
@@ -2903,11 +2901,9 @@ paths:
                           type: string
                           enum:
                           - payload_too_large
-        '501':
-          $ref: '#/components/responses/NotImplemented'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: stub
+      x-implementation-status: implemented
   /api/events/{eventId}/cover:
     parameters:
     - $ref: '#/components/parameters/eventId'
@@ -2918,8 +2914,6 @@ paths:
       summary: Download an event cover
       description: |-
         Public (no auth), published events only.
-
-        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
 
         Spec: R138.
       security: []
@@ -2951,11 +2945,9 @@ paths:
                           type: string
                           enum:
                           - not_found
-        '501':
-          $ref: '#/components/responses/NotImplemented'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: stub
+      x-implementation-status: implemented
   /api/orgs/{orgId}/webhooks:
     parameters:
     - $ref: '#/components/parameters/orgId'
