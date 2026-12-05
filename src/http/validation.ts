@@ -17,12 +17,25 @@ export const UNPARSEABLE_BODY = Symbol("unparseable-body");
  */
 export const NUL_IN_BODY = Symbol("nul-in-body");
 
-/** True if any string or object key in a parsed JSON value contains U+0000. */
+/**
+ * True if any string or object key in a parsed JSON value contains U+0000.
+ * Iterative (explicit stack): JSON.parse accepts very deep nesting, and a
+ * recursive walk would overflow the call stack into a 500 (security review).
+ */
 export function containsNul(value: unknown): boolean {
-  if (typeof value === "string") return value.includes("\u0000");
-  if (Array.isArray(value)) return value.some(containsNul);
-  if (value !== null && typeof value === "object") {
-    return Object.entries(value).some(([k, v]) => k.includes("\u0000") || containsNul(v));
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (typeof v === "string") {
+      if (v.includes("\u0000")) return true;
+    } else if (Array.isArray(v)) {
+      for (const x of v) stack.push(x);
+    } else if (v !== null && typeof v === "object") {
+      for (const [k, x] of Object.entries(v)) {
+        if (k.includes("\u0000")) return true;
+        stack.push(x);
+      }
+    }
   }
   return false;
 }

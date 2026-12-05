@@ -59,8 +59,7 @@ subtrees of their teams (one recursive CTE over `team_members` and
 - `canSeeTeam` / `loadVisibleEvent`: owner, or staff in no team, see all;
   otherwise `team_id IS NULL` or the team is in a covered subtree. A hidden
   event is 404 (R176). Used by every `/orgs/{orgId}/events/{eventId}/...`
-  route, including the not-yet-built stubs (CSV import and export), which
-  check access before answering 501.
+  route.
 - `visibleEventSql`: the same rule as a SQL predicate with the resolved ids
   as parameters; the org event list and org order list use it (R177).
 - `orderAccess` (orders): the buyer always (R178); otherwise an org member

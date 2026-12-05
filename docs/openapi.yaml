@@ -2704,8 +2704,6 @@ paths:
       description: |-
         Owner or staff who can see the event. UTF-8 CSV with a header row `email,name,ticket_type`; each valid row issues one complimentary ticket (price, fee, tax 0; no order, no ledger entry). Invalid rows (including seated types) are reported, valid rows still imported; if valid rows exceed `remaining` the whole import is 409 `sold_out`. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
 
-        **Not implemented in this build (501).** Cut feature (F13); documented from SPEC.md.
-
         Spec: R21, R129, R130, R131, R132, R133, R211, R229.
       security:
       - bearerAuth: []
@@ -2769,11 +2767,9 @@ paths:
                           type: string
                           enum:
                           - payload_too_large
-        '501':
-          $ref: '#/components/responses/NotImplemented'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: cut
+      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/attendees.csv:
     parameters:
     - $ref: '#/components/parameters/orgId'
@@ -2785,8 +2781,6 @@ paths:
       summary: Export attendees as CSV
       description: |-
         Owner or staff who can see the event. Every ticket in every status, oldest first; columns `ticket_id,email,name,ticket_type,seat,status,checked_in_at` (current holder). Cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` (formula-injection safe); RFC 4180 quoting. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
-
-        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
 
         Spec: R21, R134, R135, R177, R230, R241.
       security:
@@ -2804,11 +2798,9 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
-        '501':
-          $ref: '#/components/responses/NotImplemented'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: stub
+      x-implementation-status: implemented
   /api/orgs/{orgId}/events/{eventId}/cover:
     parameters:
     - $ref: '#/components/parameters/orgId'

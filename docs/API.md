@@ -56,8 +56,8 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | built: `200 {position}`                    |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/check-in`            | owner, staff        | built: `200 {ticket}`                      |
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | built: `200 {items, next_cursor}`          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                                        |
-| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                                        |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | built: `200 {imported, errors}`            |
+| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | built: `200 text/csv`                      |
 | PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | built: `200 {cover_url}`                   |
 | GET    | `/api/events/{eventId}/cover`                            | none                | built: `200` image bytes                   |
 | POST   | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `201 {webhook, secret}`             |
@@ -239,3 +239,13 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 ## Attendees (F10: R127, R128)
 
 - `GET /api/orgs/{orgId}/events/{eventId}/attendees` (owner, staff who can see the event; hidden → 404) → `200 {items, next_cursor}`: every ticket of the event in every status, oldest first, as `ticket` objects with the current holder and `code`. `?q=` (≤ 200 chars) matches a case-insensitive substring of `holder_name` or `holder_email`; `%`, `_` and `\` match literally. `limit`/`cursor` as everywhere (R14); a cursor only works with the same event and `q`.
+
+## CSV import and export (F13: R129–R135)
+
+- `POST /api/orgs/{orgId}/events/{eventId}/attendees/import` (owner, staff who can see the event; hidden → 404), `multipart/form-data` with one `file` part → `200 {imported, errors: [{row, reason}]}`.
+  - UTF-8 (a leading BOM is ignored). The header row must be exactly `email`, `name`, `ticket_type` (any order, case-insensitive, trimmed). No `file` part, malformed multipart, not UTF-8, an unclosed quote or a bad header → 400 `validation_error`.
+  - Over 1,048,576 bytes, then over 1,000 data rows → 413 `payload_too_large` (before any row is checked). Cancelled event → 409 `event_cancelled`; draft events are allowed.
+  - Each row is checked on its own; a bad row is skipped and reported with `row` counting data rows from 1: wrong column count, a control character (NUL included), invalid email, empty or over-200-character name, unknown `ticket_type` (exact, case-sensitive name of this event), or a name shared by several types (`ambiguous ticket_type`).
+  - Valid rows issue complimentary tickets: no order, price, fee and tax 0, no ledger entry, counted in `sold_count`. If they need more than `remaining` of any type, the whole import is 409 `sold_out` and nothing is created (checked under the ticket-type locks, after releasing expired holds).
+- `GET /api/orgs/{orgId}/events/{eventId}/attendees.csv` (owner, staff who can see the event) → `200 text/csv; charset=utf-8`, `Content-Disposition: attachment`. Columns `ticket_id,email,name,ticket_type,seat,status,checked_in_at`; every ticket in every status, oldest first; the current holder; `seat` empty until seated types exist (F22); `checked_in_at` empty when null. RFC 4180 quoting, CRLF line ends, and any cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` (R135).
+- Both multipart routes (this and covers) turn busboy parse errors into 400 instead of 500 (`src/http/multipart.ts`).

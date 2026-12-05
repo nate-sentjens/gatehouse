@@ -15,6 +15,11 @@ describe("NUL bytes in JSON bodies (R157)", () => {
     expect(containsNul(JSON.parse('{"a":"\\\\u0000"}'))).toBe(false);
   });
 
+  it("walks very deep nesting without overflowing the stack", () => {
+    const deep = JSON.parse("[".repeat(300_000) + "]".repeat(300_000));
+    expect(containsNul(deep)).toBe(false);
+  });
+
   it("parseBody reports a NUL body as 400 validation_error", () => {
     const schema = z.strictObject({ to_email: z.string() });
     try {

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { withTx } from "../db/pool.js";
 import { caller } from "../http/auth.js";
 import { errors } from "../http/errors.js";
+import { readFilePart } from "../http/multipart.js";
 import { eventScope, loadVisibleEvent } from "../lib/access.js";
 import { detectImageType } from "../lib/images.js";
 import { isUuid } from "../lib/orgs.js";
@@ -31,21 +32,9 @@ export async function coverRoutes(app: FastifyInstance): Promise<void> {
     const scope = await eventScope(pool, orgId, userId);
     const event = await loadVisibleEvent(pool, scope, orgId, eventId);
 
-    if (!req.isMultipart()) {
-      throw errors.validation("Send the image as multipart/form-data in a `file` field", [
-        { path: "file", message: "required" },
-      ]);
-    }
-    const part = await req.file();
-    if (!part || part.fieldname !== "file") {
-      throw errors.validation("Send the image in a `file` field", [
-        { path: "file", message: "required" },
-      ]);
-    }
     // The multipart limit is MAX + 1 bytes, so an oversize file is either
-    // truncated (toBuffer throws FST_REQ_FILE_TOO_LARGE → 413) or exactly
-    // one byte over.
-    const bytes = await part.toBuffer();
+    // truncated (413 from readFilePart) or exactly one byte over.
+    const bytes = await readFilePart(req, "image");
     if (bytes.length > MAX_COVER_BYTES) {
       throw errors.payloadTooLarge("A cover image can be at most 5,242,880 bytes");
     }
