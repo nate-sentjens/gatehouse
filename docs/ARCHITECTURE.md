@@ -6,7 +6,8 @@ A single Node.js process (Fastify 5, TypeScript) plus PostgreSQL 18, both
 started by `docker compose up`. The app waits for the DB, applies SQL
 migrations under an advisory lock, and then listens on `:8080`. Background
 work runs in the same process: the order-expiry sweeper (every second,
-`src/lib/inventory.ts`) and the webhook dispatcher (F11).
+`src/lib/inventory.ts`) and the webhook worker (every 200 ms,
+`src/lib/webhooks.ts`, SSRF rules in `src/lib/ssrf.ts`).
 
 | Path                     | Role                                                                                                                                                                                                                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -227,6 +228,13 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   rather than hanging (D21).
 - **Exactly once.** Unique keys give exactly-once behaviour for payment ledger
   entries, refunded tickets, waitlist membership and webhook deliveries.
+- **Webhook delivery (R150).** The outbox rows commit with the action that
+  caused them; `UNIQUE (webhook_id, event_id)` makes one logical delivery per
+  pair. Workers lease rows with `FOR UPDATE SKIP LOCKED` and bump `attempts`
+  in the same statement, so two workers (or a restart) never send the same
+  attempt twice at once; a lease that isn't settled within 30 s is retried
+  with the same payload `id`, so receivers can de-duplicate. A deleted
+  webhook cascades its pending deliveries away (D11).
 - **One account per email (R34).** A unique index on `lower(email)` settles
   concurrent registrations. The loser's `23505` becomes 409 `email_taken`.
 - **Login lockout (R37).** A per-email `pg_advisory_xact_lock` serialises the
@@ -260,6 +268,40 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
 - **State transitions.** Changes such as pending → paid, valid → checked_in and
   valid → void use conditional `UPDATE ... WHERE status = ...` and check the
   number of rows affected.
+
+### Webhook outbox (F11, R145–R150, R185)
+
+The triggering action writes the event and its deliveries in its own
+transaction, so a rollback sends nothing and a crash after commit loses
+nothing. The worker never holds a transaction while it waits on a receiver.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant A as API
+    participant D as Postgres
+    participant W as Webhook worker (200 ms)
+    participant R as Receiver
+
+    C->>A: POST /orders/{id}/pay (or refund, check-in)
+    A->>D: BEGIN ... state change, ledger entry
+    A->>D: INSERT webhook_events (id = payload id)
+    A->>D: INSERT webhook_deliveries per subscribed webhook<br/>(org-wide, or lead-scoped and creator leads the event now)<br/>UNIQUE (webhook_id, event_id)
+    A->>D: COMMIT
+    A-->>C: 200 (never waits for delivery)
+
+    loop every 200 ms, up to 50 in flight
+        W->>D: lease due rows FOR UPDATE SKIP LOCKED<br/>attempts += 1, next_attempt_at = now() + 30 s
+        W->>W: resolve host, block private ranges, pin the IP
+        W->>R: POST {id, type, created_at, data} + signature (5 s, no redirects)
+        alt 2xx
+            W->>D: INSERT attempt, state = succeeded
+        else failure (status, redirect, timeout, blocked)
+            W->>D: INSERT attempt, next_attempt_at = now() + base × 2^(n-1)<br/>state = failed after attempt 5
+        end
+    end
+```
 
 ### Order create and pay
 

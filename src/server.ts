@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Pool } from "./db/pool.js";
 import { startExpirySweeper } from "./lib/inventory.js";
+import { startWebhookWorker } from "./lib/webhooks.js";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
 
@@ -34,10 +35,16 @@ async function main(): Promise<void> {
   await app.listen({ port: config.port, host: "0.0.0.0" });
   // R94 (D8): expire unpaid orders past their hold, every second.
   const stopSweeper = startExpirySweeper(pool, app.log);
+  // R148–R150: background webhook delivery from the outbox.
+  const stopWebhooks = startWebhookWorker(pool, app.log, {
+    retryBaseSeconds: config.webhookRetryBaseSeconds,
+    allowedHosts: config.webhookAllowedHosts,
+  });
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");
     stopSweeper();
+    await stopWebhooks();
     await app.close();
     await pool.end();
     process.exit(0);

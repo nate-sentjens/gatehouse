@@ -25,6 +25,7 @@ import {
 import { isUuid, lockOrgRow } from "../lib/orgs.js";
 import { refundedAmount } from "../lib/pricing.js";
 import { isoMillis } from "../lib/time.js";
+import { emitOrderEvent } from "../lib/webhooks.js";
 import { refundBody } from "../schemas/index.js";
 
 interface LedgerRow {
@@ -275,16 +276,15 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
     `UPDATE orders o SET status = $2 WHERE o.id = $1 RETURNING ${ORDER_COLUMNS}`,
     [order.id, allVoid ? "refunded" : "partially_refunded"],
   );
-  // R111: order.refunded webhook is added with F11 (outbox in this transaction).
-  const { order: orderView } = await orderWithTickets(tx, updated[0]!);
-  return {
-    refund: {
-      id: refund.id,
-      order_id: order.id,
-      ticket_ids: [...ids].sort(),
-      amount_cents: amount,
-      created_at: isoMillis(refund.created_at),
-    },
-    order: orderView,
+  const refundView = {
+    id: refund.id,
+    order_id: order.id,
+    ticket_ids: [...ids].sort(),
+    amount_cents: amount,
+    created_at: isoMillis(refund.created_at),
   };
+  // R111, R144: outbox in the same transaction; data is {order, refund} (SPEC §4).
+  await emitOrderEvent(tx, "order.refunded", updated[0]!, { refund: refundView });
+  const { order: orderView } = await orderWithTickets(tx, updated[0]!);
+  return { refund: refundView, order: orderView };
 }

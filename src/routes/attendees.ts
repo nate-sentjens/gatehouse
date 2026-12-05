@@ -5,6 +5,7 @@ import { errors } from "../http/errors.js";
 import { parseBody } from "../http/validation.js";
 import { visibleOrgEvent } from "../lib/access.js";
 import { TICKET_COLUMNS, type TicketRow, ticketView } from "../lib/orders.js";
+import { emitWebhookEvent, webhookTicketView } from "../lib/webhooks.js";
 import { checkInBody } from "../schemas/index.js";
 import { eventGuard, stub } from "./stub.js";
 
@@ -39,8 +40,15 @@ export async function attendeeRoutes(app: FastifyInstance): Promise<void> {
             WHERE k.id = $1 RETURNING ${TICKET_COLUMNS}`,
           [ticket.id],
         );
-        // R146: ticket.checked_in webhook is added with F11.
-        return { ticket: ticketView(updated[0]!) };
+        const checked = updated[0]!;
+        // R144, R146: outbox in this transaction; the payload never carries the code.
+        await emitWebhookEvent(tx, {
+          orgId: event.org_id,
+          eventId: event.id,
+          type: "ticket.checked_in",
+          data: { ticket: webhookTicketView(checked) },
+        });
+        return { ticket: ticketView(checked) };
       });
     },
   );

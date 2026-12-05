@@ -45,5 +45,7 @@ export const WEBHOOK_EVENT_TYPES = [
   "ticket.checked_in",
   "waitlist.promoted",
   "event.cancelled",
+  // delta-2 (R240)
+  "ticket.transferred",
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

@@ -33,6 +33,7 @@ import { eventScope, visibleEventParams, visibleEventSql } from "../lib/access.j
 import { isUuid } from "../lib/orgs.js";
 import { priceUnit, type UnitPrice, unitTotal } from "../lib/pricing.js";
 import { generateTicketCode } from "../lib/tokens.js";
+import { emitOrderEvent } from "../lib/webhooks.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
 
 /** R89, R90: the mock card processor. */
@@ -139,6 +140,7 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
          VALUES ($1, $2, 'payment', $3)`,
         [paid.org_id, paid.id, paid.total_cents],
       );
+      await emitOrderEvent(tx, "order.paid", paid); // R144, R150: same transaction
       return orderWithTickets(tx, paid);
     });
   });
@@ -348,7 +350,10 @@ async function createOrder(
        FROM unnest($1::uuid[], $2::int[]) AS x(id, q) WHERE t.id = x.id`,
     [ids, lines.map((l) => l.quantity)],
   );
-  if (free) await issueTickets(tx, order.id, me);
+  if (free) {
+    await issueTickets(tx, order.id, me);
+    await emitOrderEvent(tx, "order.paid", order); // SPEC §4: free orders are paid at creation
+  }
   return orderWithTickets(tx, order);
 }
 

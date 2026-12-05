@@ -60,10 +60,10 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                                        |
 | PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | 501                                        |
 | GET    | `/api/events/{eventId}/cover`                            | none                | 501                                        |
-| POST   | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                                        |
-| GET    | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                                        |
-| DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner               | 501                                        |
-| GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner               | 501                                        |
+| POST   | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `201 {webhook, secret}`             |
+| GET    | `/api/orgs/{orgId}/webhooks`                             | owner, lead         | built: `200` list                          |
+| DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner, owning lead  | built: `204`                               |
+| GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner, owning lead  | built: `200` list                          |
 
 ## Auth (F2: R29–R38)
 
@@ -158,7 +158,7 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
   - Precedence: 401 → 404 (not a member, or the order isn't in this org, or the caller can't see the order's event, R176) → 403 (neither the owner nor a lead of the order's event, D27) → 400 (key, body: empty, duplicate or non-uuid ids) → 409 `invalid_order_state` (order not `paid`/`partially_refunded`) → 400 (a ticket not in this order) → 409 `already_refunded` → 409 `ticket_checked_in`. On any failure nothing is refunded.
   - Each ticket pays back `price_paid_cents + tax_cents`; fees are not refunded (R212). The amount is the sum of the tickets' `refunded_cents` (R214). The tickets become `void`, their units go back on sale, one `refund` ledger entry is written, and the order becomes `refunded` (all tickets void) or `partially_refunded`.
   - Idempotent like order creation: keys per user and operation, fingerprint = path + sorted ticket ids; a completed same-key request replays verbatim, a different body → 409 `idempotency_conflict`.
-  - `order.refunded` webhooks arrive with F11.
+  - Fires `order.refunded` (F11) in the same transaction.
 
 ## Check-in (F10: R124–R126; built early with F8)
 
@@ -171,3 +171,22 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 ## Ledger (F8: R112–R115)
 
 - `GET /api/orgs/{orgId}/ledger` (owner, or a team lead; staff who lead no team → 403) → `200 {items, next_cursor, summary: {gross_cents, refunded_cents, net_cents, fees_cents, tax_cents}}`. Each item is `{id, org_id, order_id, type, amount_cents, created_at}`. For an owner, items and `summary` cover the whole org, whatever page is returned, even if the owner also leads a team. For a lead (not owner, F19: R184, D27), items and all five summary totals cover only entries of events they lead now (team in the subtree of a team where they are `lead`; events with no team are never led); a lead whose teams have no events gets an empty list and a zero summary. A `payment` entry is the order's `total_cents` (fees and tax included). `fees_cents` and `tax_cents` (R215) are the fees and tax charged and not refunded: a refund returns the tax but keeps the fee; an event cancellation returns both.
+
+## Webhooks (F11: R140–R153; delta-1 R185, R186)
+
+- `POST /api/orgs/{orgId}/webhooks` (owner, or a team lead) `{url, events}` → `201 {webhook, secret}`. `webhook` is `{id, url, events, created_at}`; the secret (64 hex chars) appears only here, never in lists or logs.
+  - `url`: 1–2,048 chars, `http` or `https`, no credentials in the URL (R151). Rejected with 400 if the host is a blocked IP literal, `localhost`/`*.localhost`, `metadata.google.internal`, or resolves to any address in a blocked range (R152; ranges in SPEC §4 "Blocked ranges"). A host that doesn't resolve (or doesn't answer within 2 s) is accepted. Hosts in `WEBHOOK_ALLOWED_HOSTS` skip the range checks, matched exactly and ignoring case (R153).
+  - `events`: 1+ distinct values from `order.paid`, `order.refunded`, `ticket.checked_in`, `waitlist.promoted`, `event.cancelled`, `ticket.transferred` (R144, R240); unknown or duplicate → 400.
+  - Scope is fixed at creation (D28): an owner's webhook is org-wide (also when the owner leads a team); a non-owner lead's webhook is lead-scoped.
+- `GET /api/orgs/{orgId}/webhooks` → `200 {items: [webhook], next_cursor}`, oldest first. Owners see every webhook of the org; a lead sees only their own (R185).
+- `DELETE /api/orgs/{orgId}/webhooks/{webhookId}` → `204`. Pending retries are dropped. A lead deleting another lead's or an owner's webhook → 404.
+- `GET /api/orgs/{orgId}/webhooks/{webhookId}/deliveries` → `200 {items, next_cursor}`, one item per HTTP attempt, oldest first: `{id, webhook_id, event_id, type, attempt, status_code, created_at}`. `status_code` is null when there was no response (timeout, connection error, blocked address).
+- Access on all four: 401 → 404 (not a member; another org's webhook; a lead's view of a webhook they don't own) → 403 (staff who lead no team) → 400.
+
+### Delivery
+
+- Body: `{id, type, created_at, data}` as JSON. `id` is the same on every retry (R145). Headers: `Content-Type: application/json`, `X-Gatehouse-Timestamp` (Unix seconds), `X-Gatehouse-Signature: sha256=<hex HMAC-SHA256 of "timestamp.raw_body", keyed with the secret>` (R147).
+- `data` (R146): `order.paid` → `{order}`; `order.refunded` → `{order, refund}` (the order view has no ticket codes; `refund` is the refund object); `ticket.checked_in` → `{ticket}` without `code`. `order.paid` fires on card payment and on free orders (paid at creation). `waitlist.promoted` (F9), `event.cancelled` (F12) and `ticket.transferred` (F23, `{ticket, from_email, to_email}`) fire once those features are built.
+- Success is any 2xx. A redirect (never followed), another status, no response within 5 s, or a blocked/unresolvable host is a failure (R149). Retries wait `WEBHOOK_RETRY_BASE_SECONDS × 2^(n−1)` after attempt n (default base 2 s); 5 attempts in total.
+- Routing: webhooks of the event's org subscribed to the type. A lead-scoped webhook gets the event only if its creator leads the event's team (or an ancestor) when the action happens (R185); after losing the lead role it receives nothing (R186).
+- Delivery runs in a background worker; a slow or failing receiver never slows or fails the triggering request (R148).

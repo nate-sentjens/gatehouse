@@ -135,7 +135,12 @@ export const checkInBody = z.strictObject({ code: z.string().min(1).max(256) });
 // ---- webhooks (R140, R144, R151)
 export const createWebhookBody = z.strictObject({
   url: z.string().min(1).max(2048),
-  events: z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1).max(WEBHOOK_EVENT_TYPES.length),
+  // SPEC §4: empty, unknown or duplicate types are 400.
+  events: z
+    .array(z.enum(WEBHOOK_EVENT_TYPES))
+    .min(1)
+    .max(WEBHOOK_EVENT_TYPES.length)
+    .refine((e) => new Set(e).size === e.length, "duplicate event types"),
 });
 
 // ---- query strings (non-strict; pagination is parsed separately)
