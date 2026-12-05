@@ -94,8 +94,30 @@
       "auth.test.ts > R37: the lockout is per email and also applies to unknown emails",
       "auth.test.ts > R38: user objects never include password hashes or tokens"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "auth.test.ts > R29: register returns 201 {user, token}",
+        "auth.test.ts > R29: register validates each required field",
+        "auth.test.ts > R30: login returns 200 {user, token} and the token works",
+        "auth.test.ts > R30: login validates input shape",
+        "auth.test.ts > R31: logout returns 204 and that token is then rejected with 401",
+        "auth.test.ts > R31: logout without a token is 401",
+        "auth.test.ts > R32: GET /api/me returns 200 {user}",
+        "auth.test.ts > R32: GET /api/me without or with a bad token is 401",
+        "auth.test.ts > R33: password must be 10 to 1,024 characters",
+        "auth.test.ts > R34: concurrent registrations of one email create exactly one user",
+        "auth.test.ts > R34: duplicate email is 409 email_taken, case-insensitively",
+        "auth.test.ts > R34: login matches email case-insensitively",
+        "auth.test.ts > R35: login failure is 401 unauthenticated with the same message for unknown and known emails",
+        "auth.test.ts > R36: unknown or malformed tokens are rejected with 401",
+        "auth.test.ts > R37: more than 10 failed logins in 60 s \u2192 429 rate_limited, even with the right password",
+        "auth.test.ts > R37: the lockout is per email and also applies to unknown emails",
+        "auth.test.ts > R38: user objects never include password hashes or tokens"
+      ],
+      "check": "check.sh --full green",
+      "commit": "d5cd312"
+    }
   },
   {
     "id": "F3",
