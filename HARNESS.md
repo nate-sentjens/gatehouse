@@ -111,21 +111,10 @@ flowchart LR
 
 ## Independent review loop
 
-Every feature commit was reviewed twice before the next slice started. Inside
-the main session, the `spec-reviewer` subagent checked each slice against
-SPEC.md, and the `security-reviewer` subagent ran on the commits every few
-slices. A separate supervisor session then reviewed every feature commit from
-the repo alone and sent back accept/fix lists; nothing moved on while it had
-open defects. Two catches it made:
+Features were checked by three reviewers. Inside the main session, the `spec-reviewer` subagent checked a slice against SPEC.md (every second slice, and always on the riskiest ones), and the `security-reviewer` subagent ran on the last few commits every two or three slices. A separate supervisor session reviewed each feature commit from the repo alone, usually while the next slice was running; its fixes went into the next slice or a follow-up commit. Its log is in `docs/REVIEW-LOG.md`. Two catches:
 
-- **Cancel vs pay:** a pay that raced an event cancel could commit a paid
-  order after the cascade had refunded the event, leaving it paid and
-  unrefunded. Fix: pay rechecks the event after taking its ticket-type locks,
-  and the cascade re-reads late orders (D38).
-- **Promo redemptions:** the first design used a partial unique index for
-  "one live redemption per user", but an index can't read the order's status
-  or `now()`. The redesign keeps a redemption row only while its order is live,
-  with a plain unique key and release-by-delete (D33 amendment).
+- **Cancel vs pay** (security-reviewer): a pay racing an event cancel could commit after the cascade had refunded the event, leaving a paid order with void tickets and no refund. Fix: pay and refund lock the event (shared) before the order, and the cascade's second pass also refunds orders that became paid during it (D38).
+- **Promo redemptions** (supervisor): the first design used a partial unique index for "one live redemption per user", but an index can't read the order's status or `now()`. The redesign keeps a redemption row only while its order is live, with a plain unique key and release-by-delete (D33).
 
 ## Known limitations
 
