@@ -96,10 +96,18 @@ with the most impact as short ADRs. Each entry says which requirements it touche
 
 ## D18. Org authorization and membership changes (R17–R27, R39–R47)
 
-- **Context:** Every `/api/orgs/{orgId}/...` route needs the same rule: non-members get 404 and members without the right role get 403 (R12, R27). The org must also keep at least one owner when two owners demote or remove each other at once (R47).
-- **Decision:** `src/lib/orgs.ts` provides `requireMember` (404 for non-members, unknown orgs and non-UUID ids) and `requireOwner` (then 403 for staff). Every org route calls one of them before it parses the body. Adding, changing and removing members runs in one transaction that first locks the org row (`SELECT ... FOR UPDATE`), then re-reads the caller's role, then the target's membership, then counts owners. Within that transaction the order is 404 (org or caller not a member), 404 (target not a member, on PATCH/DELETE), 403 (caller not owner), 400 (body), 409 (`already_member`, `last_owner`), following R13's 404-before-403. For `POST .../members` the body must be parsed before the email lookup, so 400 comes before the 404 for an unknown user. `GET /api/orgs` orders by org creation, not by when the caller joined.
-- **Consequence:** Membership changes within one org are serialised, which is cheap at this scale. When two owners demote each other at once, one wins. The other then gets 403, because it is no longer an owner, or 409 `last_owner`. The tests accept either.
-- **Feature split:** The permission-matrix requirements R18–R27 moved from F3 to F16. Their contract tests call events, orders, refunds, the ledger, check-in, CSV and webhooks, so F16 is sliced after F4–F13. Each later slice still uses `requireMember` or `requireOwner`.
+- **Context:** Every `/api/orgs/{orgId}/...` route needs the same rule: non-members get 404 and members without the right role get 403 (R12, R27). The org must also keep at least one owner. R47 says the last-owner 409 applies "also when two owners demote each other at the same moment".
+- **Decision:** `src/lib/orgs.ts` provides `requireMember` (404 for non-members, unknown orgs and non-UUID ids) and `requireOwner` (then 403 for staff). Every org route calls one of them before it parses the body. Every membership change locks the org row (`SELECT ... FOR UPDATE`) and counts owners under that lock. PATCH and DELETE on a member run in this order:
+  1. Before the lock, read the caller's role: 404 if not a member, 403 if not an owner.
+  2. Take the lock and load the target: 404 if not a member.
+  3. Parse the body (400).
+  4. Apply the last-owner rule: 409 `last_owner`.
+  5. Re-check under the lock that the caller is still an owner, and return 403 if they lost the role while waiting for the lock.
+
+  For `POST .../members` the body must be parsed before the email lookup, so 400 comes before the 404 for an unknown user. `GET /api/orgs` orders by org creation, not by when the caller joined.
+
+- **Consequence:** When two owners demote or remove each other at once, one wins and the loser gets 409 `last_owner`. In a direct test, 159 of 160 demote rounds and all 80 remove rounds ended that way. The loser gets 403 only when its request reads its role after the winner has already committed. That request is then indistinguishable from a staff member's, and staff must get 403 (R23).
+- **Feature split:** The permission-matrix requirements R18–R27 moved from F3 to F16. Their contract tests call events, orders, refunds, the ledger, check-in, CSV and webhooks, so F16 is sliced after F13. Each later slice still uses `requireMember` or `requireOwner`.
 
 ## D19. Malformed ids and database errors never surface as 500 (R7, R12, R157)
 

@@ -80,6 +80,6 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 - `GET /api/orgs/{orgId}` (member) → `200 {org}`.
 - `GET /api/orgs/{orgId}/members` (member) → `200 {items: [{user, role}], next_cursor}`, oldest membership first.
 - `POST /api/orgs/{orgId}/members` (owner) `{email, role}` → `201 {user, role}`. The email is matched case-insensitively. No user with that email → 404 `not_found`. Already a member, whatever the role → 409 `already_member`.
-- `PATCH /api/orgs/{orgId}/members/{userId}` (owner) `{role}` → `200 {user, role}`. The target not being a member → 404, checked before the caller's role (403) and the body (400) (R13). Setting the role it already has → 200, unchanged.
-- `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`. The target not being a member → 404.
-- Demoting or removing the org's only owner, including yourself → 409 `last_owner`. Owners may demote or remove themselves while another owner remains. All membership changes lock the org row, so two owners demoting or removing each other at once leave exactly one owner. The loser gets 409 `last_owner`, or 403 `forbidden` if it was demoted first.
+- `PATCH /api/orgs/{orgId}/members/{userId}` (owner) `{role}` → `200 {user, role}`. The checks run in this order: the caller is not a member → 404, the caller is staff → 403, the target is not a member → 404, the body is invalid → 400, the change would leave no owner → 409 `last_owner` (R13, D18). Setting the role the target already has → 200, unchanged.
+- `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`. The checks run in the same order as PATCH.
+- Demoting or removing the org's only owner, including yourself → 409 `last_owner`. Owners may demote or remove themselves while another owner remains. All membership changes lock the org row, so two owners demoting or removing each other at once leave exactly one owner. The loser gets 409 `last_owner`.

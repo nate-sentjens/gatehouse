@@ -6,6 +6,7 @@ import { parsePageParams, toPage } from "../http/pagination.js";
 import { parseBody } from "../http/validation.js";
 import {
   isUuid,
+  memberRole,
   type OrgRow,
   orgView,
   requireMember,
@@ -144,16 +145,16 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
   app.patch<{ Params: MemberParams }>("/orgs/:orgId/members/:userId", async (req) => {
     const { userId } = caller(req);
     const { orgId, userId: targetId } = req.params;
+    await requireOwnerBeforeLock(orgId, userId);
     return withTx(pool, async (tx) => {
-      // R13: 404 (caller, then target not a member) before 403 (caller not owner).
-      const role = await lockOrg(tx, orgId, userId);
+      await lockOrg(tx, orgId);
       const target = await loadMember(tx, orgId, targetId);
-      if (role !== "owner") throw errors.forbidden();
       const body = parseBody(patchMemberBody, req.body);
-      if (target.role === body.role) return memberView(target);
       if (wouldRemoveLastOwner(target.role, body.role, await countOwners(tx, orgId))) {
         throw lastOwner();
       }
+      await requireStillOwner(tx, orgId, userId);
+      if (target.role === body.role) return memberView(target);
       await tx.query("UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2", [
         orgId,
         targetId,
@@ -167,14 +168,14 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
   app.delete<{ Params: MemberParams }>("/orgs/:orgId/members/:userId", async (req, reply) => {
     const { userId } = caller(req);
     const { orgId, userId: targetId } = req.params;
+    await requireOwnerBeforeLock(orgId, userId);
     await withTx(pool, async (tx) => {
-      // R13: 404 (caller, then target not a member) before 403 (caller not owner).
-      const role = await lockOrg(tx, orgId, userId);
+      await lockOrg(tx, orgId);
       const target = await loadMember(tx, orgId, targetId);
-      if (role !== "owner") throw errors.forbidden();
       if (wouldRemoveLastOwner(target.role, null, await countOwners(tx, orgId))) {
         throw lastOwner();
       }
+      await requireStillOwner(tx, orgId, userId);
       await tx.query("DELETE FROM memberships WHERE org_id = $1 AND user_id = $2", [
         orgId,
         targetId,
@@ -182,24 +183,41 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
     });
     return reply.status(204).send();
   });
+
+  /**
+   * R45–R47 step 1 (D18): the caller's role, read before the org lock. 404 for
+   * non-members, 403 for staff. Reading it before waiting on the lock means an
+   * owner who loses a demote-each-other race still reaches the last-owner rule
+   * and gets 409 `last_owner`, as R47 requires.
+   */
+  async function requireOwnerBeforeLock(orgId: string, userId: string): Promise<void> {
+    if ((await requireMember(pool, orgId, userId)) !== "owner") throw errors.forbidden();
+  }
 }
 
 /**
- * R44–R47: lock the org row, then read the caller's role under the lock (404
- * for non-members). Every membership change in an org takes this lock, so the
- * owner count and the caller's own role can't change underneath the
- * transaction: two owners demoting each other serialise, and the second sees
- * it is no longer an owner (403) or that the target is the last owner (409).
+ * R44–R47: lock the org row. Every membership change in an org takes this
+ * lock, so the owner count can't change underneath the transaction.
  */
-async function lockOrg(tx: Tx, orgId: string, userId: string): Promise<Role> {
+async function lockOrg(tx: Tx, orgId: string): Promise<void> {
   if (!isUuid(orgId)) throw errors.notFound();
   const { rows } = await tx.query("SELECT 1 FROM orgs WHERE id = $1 FOR UPDATE", [orgId]);
   if (rows.length === 0) throw errors.notFound();
-  return requireMember(tx, orgId, userId);
 }
 
+/** R44: add member — lock, then the caller must be an owner (404, then 403). */
 async function lockOrgAsOwner(tx: Tx, orgId: string, userId: string): Promise<void> {
-  if ((await lockOrg(tx, orgId, userId)) !== "owner") throw errors.forbidden();
+  await lockOrg(tx, orgId);
+  if ((await requireMember(tx, orgId, userId)) !== "owner") throw errors.forbidden();
+}
+
+/**
+ * R45–R47 step 4 (D18): under the lock, after the last-owner rule. The caller
+ * may have been demoted or removed while waiting for the lock; if so, and the
+ * change wasn't already refused as `last_owner`, it is 403.
+ */
+async function requireStillOwner(tx: Tx, orgId: string, userId: string): Promise<void> {
+  if ((await memberRole(tx, orgId, userId)) !== "owner") throw errors.forbidden();
 }
 
 /** R45, R46: the target must be a member of this org, else 404. */

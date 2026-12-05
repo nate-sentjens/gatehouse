@@ -86,10 +86,11 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
 - **Login lockout (R37).** A per-email `pg_advisory_xact_lock` serialises the
   count-and-record step in `login_failures`, after the password check. Concurrent bad logins can't all
   get under the limit, and the slow hash runs before the lock is taken.
-- **Last owner (R47).** Adding, changing or removing a member locks the org
-  row (`FOR UPDATE`), then re-reads the caller's role and counts owners under
-  that lock. Two owners demoting each other therefore run one after the other,
-  and the second sees the first one's change (D18).
+- **Last owner (R47).** Member PATCH and DELETE read the caller's role
+  before taking the org row lock (`FOR UPDATE`). Under the lock they load the
+  target, count owners and apply the last-owner rule, and only then re-check
+  that the caller is still an owner. When two owners demote each other at
+  once, the second therefore gets 409 `last_owner` (D18).
 - **One org per slug, one membership per user (R40, R44).** The unique `slug`
   constraint and the `(org_id, user_id)` primary key settle races. A
   `23505` error becomes 409 `slug_taken`, and `ON CONFLICT DO NOTHING` gives
