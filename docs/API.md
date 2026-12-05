@@ -25,6 +25,13 @@ The **Status** column tracks the build. `501` means a stub that returns
 | POST   | `/api/orgs/{orgId}/members`                              | owner               | built: `201 {user, role}`                  |
 | PATCH  | `/api/orgs/{orgId}/members/{userId}`                     | owner               | built: `200 {user, role}`                  |
 | DELETE | `/api/orgs/{orgId}/members/{userId}`                     | owner               | built: `204`                               |
+| POST   | `/api/orgs/{orgId}/teams`                                | owner, lead         | built: `201 {team}` (delta-1)              |
+| GET    | `/api/orgs/{orgId}/teams`                                | member              | built: `200 {items, next_cursor}`          |
+| PATCH  | `/api/orgs/{orgId}/teams/{teamId}`                       | owner               | built: `200 {team}`                        |
+| DELETE | `/api/orgs/{orgId}/teams/{teamId}`                       | owner               | built: `204`                               |
+| GET    | `/api/orgs/{orgId}/teams/{teamId}/members`               | member              | built: `200 {items, next_cursor}`          |
+| POST   | `/api/orgs/{orgId}/teams/{teamId}/members`               | owner, lead         | built: `201 {team_id, user, role}`         |
+| DELETE | `/api/orgs/{orgId}/teams/{teamId}/members/{userId}`      | owner, lead         | built: `204`                               |
 | POST   | `/api/orgs/{orgId}/events`                               | owner, staff        | built: `201 {event}`                       |
 | GET    | `/api/orgs/{orgId}/events`                               | member              | built: `200 {items, next_cursor}`          |
 | GET    | `/api/orgs/{orgId}/events/{eventId}`                     | member              | built: `200 {event, ticket_types}`         |
@@ -83,6 +90,19 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 - `PATCH /api/orgs/{orgId}/members/{userId}` (owner) `{role}` → `200 {user, role}`. The checks run in this order: the caller is not a member → 404, the target is not a member → 404, the caller is staff → 403, the body is invalid → 400, the change would leave no owner → 409 `last_owner` (R13, D18). Setting the role the target already has → 200, unchanged.
 - `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`. The checks run in the same order as PATCH.
 - Demoting or removing the org's only owner, including yourself → 409 `last_owner`. Owners may demote or remove themselves while another owner remains. All membership changes lock the org row, so two owners demoting or removing each other at once leave exactly one owner. The loser gets 409 `last_owner`.
+
+## Teams (F17, delta-1: R159–R171)
+
+- `team`: `{id, org_id, name, parent_team_id, created_at}`; `parent_team_id` is null for a root team. Names are 1–200 characters and need not be unique.
+- `POST /api/orgs/{orgId}/teams` `{name, parent_team_id?}` → `201 {team}`. Root teams: owner only. Child teams: the owner, or the lead of the parent or any of its ancestors. Others → 403. A parent outside the org → 404. A sixth level → 400 `team_too_deep`.
+- `GET /api/orgs/{orgId}/teams` (any member) → every team of the org, oldest first.
+- `PATCH /api/orgs/{orgId}/teams/{teamId}` (owner) `{name?, parent_team_id?}`, at least one → `200 {team}`. `parent_team_id: null` makes it a root. Itself or a descendant as parent → 400 `team_cycle`; a move that would put any team below level 5 → 400 `team_too_deep`.
+- `DELETE /api/orgs/{orgId}/teams/{teamId}` (owner) → `204`, removing its memberships. Child teams or any event on the team → 409 `team_not_empty`.
+- `GET .../teams/{teamId}/members` (any member) → `{user, role}` items, oldest first.
+- `POST .../teams/{teamId}/members` `{user_id, role: lead|member}` → `201 {team_id, user, role}`. The owner can add anywhere; a lead can add in teams in their subtree, but only users already in a team of that subtree, and never a user's first team (403). A user who isn't an org member → 404. Already in the team, any role → 409 `already_member`.
+- `DELETE .../teams/{teamId}/members/{userId}` → `204`. The owner anywhere; a lead in their subtree, but not a user's last team, themselves included (403). Not in the team → 404.
+- Removing a user from the org removes them from all its teams.
+- Precedence: see SPEC.md §4 and D29. Every change runs under the org row lock (D30).
 
 ## Events (F4: R28, R48–R62) and ticket types (R63–R68)
 

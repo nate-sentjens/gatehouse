@@ -74,3 +74,19 @@ export function wouldRemoveLastOwner(
 ): boolean {
   return current === "owner" && next !== "owner" && ownerCount <= 1;
 }
+
+/**
+ * Lock the org row (R44–R47, delta-1 D30). Member and team changes take it
+ * `FOR UPDATE`; event writes that set a team take it `FOR SHARE`. A missing
+ * or malformed org is 404.
+ */
+export async function lockOrgRow(
+  db: Queryable,
+  orgId: string,
+  mode: "update" | "share" = "update",
+): Promise<void> {
+  if (!isUuid(orgId)) throw errors.notFound();
+  const lock = mode === "update" ? "FOR UPDATE" : "FOR SHARE";
+  const { rows } = await db.query(`SELECT 1 FROM orgs WHERE id = $1 ${lock}`, [orgId]);
+  if (rows.length === 0) throw errors.notFound();
+}

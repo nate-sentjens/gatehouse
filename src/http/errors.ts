@@ -8,6 +8,8 @@ export const ERROR_CODES = {
     "invalid_card",
     "max_per_order_exceeded",
     "unsupported_media_type",
+    "team_too_deep",
+    "team_cycle",
   ],
   401: ["unauthenticated"],
   402: ["payment_declined"],
@@ -31,6 +33,7 @@ export const ERROR_CODES = {
     "already_on_waitlist",
     "already_checked_in",
     "ticket_void",
+    "team_not_empty",
   ],
   413: ["payload_too_large"],
   429: ["rate_limited"],
@@ -144,6 +147,10 @@ const CONSTRAINT_CONFLICTS: Record<string, ConflictCode> = {
   refund_tickets_ticket_id_key: "already_refunded",
   ledger_one_payment_per_order: "invalid_order_state",
   waitlist_entries_pkey: "already_on_waitlist",
+  // delta-1 (D30): handlers check these first; the FKs are the backstop.
+  team_members_pkey: "already_member",
+  events_team_fk: "team_not_empty",
+  teams_parent_fk: "team_not_empty",
 };
 
 /** Constraint-violation SQLSTATEs: unique, foreign key, check, exclusion. */

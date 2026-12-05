@@ -6,6 +6,7 @@ import { parsePageParams, toPage } from "../http/pagination.js";
 import { parseBody } from "../http/validation.js";
 import {
   isUuid,
+  lockOrgRow,
   memberRole,
   type OrgRow,
   orgView,
@@ -203,15 +204,8 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
   }
 }
 
-/**
- * R44–R47: lock the org row. Every membership change in an org takes this
- * lock, so the owner count can't change underneath the transaction.
- */
-async function lockOrg(tx: Tx, orgId: string): Promise<void> {
-  if (!isUuid(orgId)) throw errors.notFound();
-  const { rows } = await tx.query("SELECT 1 FROM orgs WHERE id = $1 FOR UPDATE", [orgId]);
-  if (rows.length === 0) throw errors.notFound();
-}
+/** R44–R47: every membership change in an org takes the org row lock (D18). */
+const lockOrg = (tx: Tx, orgId: string) => lockOrgRow(tx, orgId);
 
 /** R44: add member — lock, then the caller must be an owner (404, then 403). */
 async function lockOrgAsOwner(tx: Tx, orgId: string, userId: string): Promise<void> {

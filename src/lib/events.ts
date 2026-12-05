@@ -9,6 +9,7 @@ export type EventStatus = "draft" | "published" | "cancelled";
 export interface EventRow {
   id: string;
   org_id: string;
+  team_id: string | null;
   title: string;
   description: string;
   timezone: string;
@@ -22,7 +23,7 @@ export interface EventRow {
 }
 
 export const EVENT_COLUMNS =
-  "e.id, e.org_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local, " +
+  "e.id, e.org_id, e.team_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local, " +
   "e.starts_at, e.ends_at, e.status, e.cover_updated_at, e.created_at";
 
 /** `event` shape (SPEC §2.6). `cover_url` is the public cover route once a cover exists. */
@@ -30,6 +31,7 @@ export function eventView(row: EventRow) {
   return {
     id: row.id,
     org_id: row.org_id,
+    team_id: row.team_id,
     title: row.title,
     description: row.description,
     timezone: row.timezone,

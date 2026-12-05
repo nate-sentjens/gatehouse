@@ -7,6 +7,7 @@ import { healthRoutes } from "./health.js";
 import { orderRoutes } from "./orders.js";
 import { orgRoutes } from "./orgs.js";
 import { refundRoutes } from "./refunds.js";
+import { teamRoutes } from "./teams.js";
 import { waitlistRoutes } from "./waitlist.js";
 import { webhookRoutes } from "./webhooks.js";
 
@@ -15,6 +16,7 @@ export async function apiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(healthRoutes);
   await app.register(authRoutes);
   await app.register(orgRoutes);
+  await app.register(teamRoutes);
   await app.register(eventRoutes);
   await app.register(orderRoutes);
   await app.register(refundRoutes);

@@ -49,11 +49,15 @@ const eventFields = {
   starts_at_local: localDateTime,
   ends_at_local: localDateTime,
 };
+// delta-1 (R179): `team_id` is a team of the org, or null for no team.
+const teamRef = id.nullable();
 export const createEventBody = z.strictObject({
   ...eventFields,
+  team_id: teamRef.optional(),
   description: eventFields.description.optional(),
 });
 export const patchEventBody = z.strictObject({
+  team_id: teamRef.optional(),
   title: eventFields.title.optional(),
   description: eventFields.description.optional(),
   timezone: eventFields.timezone.optional(),
@@ -129,3 +133,20 @@ export const createWebhookBody = z.strictObject({
 // ---- query strings (non-strict; pagination is parsed separately)
 export const publicEventsQuery = z.object({ org: z.string().max(64).optional() });
 export const attendeesQuery = z.object({ q: z.string().max(200).optional() });
+
+// ---- teams (delta-1: R159–R171)
+const teamName = z.string().trim().min(1).max(200);
+export const createTeamBody = z.strictObject({
+  name: teamName,
+  parent_team_id: id.nullable().optional(),
+});
+export const patchTeamBody = z
+  .strictObject({ name: teamName.optional(), parent_team_id: id.nullable().optional() })
+  .refine(
+    (b) => b.name !== undefined || b.parent_team_id !== undefined,
+    "name or parent_team_id required",
+  );
+export const addTeamMemberBody = z.strictObject({
+  user_id: id,
+  role: z.enum(["lead", "member"]),
+});

@@ -52,21 +52,22 @@ See `migrations/001_init.sql`. Every list table has
 `seq bigint generated always as identity`. Lists are ordered by `seq`
 ascending (oldest first, R15), and a cursor is a signed `seq` bound to one list.
 
-| Table                                                                  | Notes                                                                                    |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `users`                                                                | Unique `lower(email)` (R34)                                                              |
-| `sessions`                                                             | `token_hash` (SHA-256), `expires_at` (24 h), `revoked_at` (logout)                       |
-| `login_failures`                                                       | Sliding-window lockout per lowercased email (R37)                                        |
-| `orgs`, `memberships`                                                  | `slug` unique with a regex check; PK `(org_id, user_id)`; `role` check                   |
-| `events`, `event_covers`                                               | Local and UTC times; `ends_at > starts_at` check; status enum                            |
-| `ticket_types`                                                         | `sold_count`, `held_count`, and the check `sold_count + held_count <= quantity`          |
-| `orders`, `order_items`                                                | Status enum; `org_id` denormalised for the org order list; unit price snapshot           |
-| `tickets`                                                              | `code` unique and random; status enum; `price_cents` snapshot; `order_id` null for comps |
-| `refunds`, `refund_tickets`                                            | `ticket_id` unique, so a ticket is refunded at most once                                 |
-| `ledger_entries`                                                       | Append-only (a trigger blocks UPDATE and DELETE); one `payment` per order                |
-| `idempotency_keys`                                                     | PK `(user_id, operation, key)`; fingerprint plus stored response                         |
-| `waitlist_entries`                                                     | PK `(ticket_type_id, user_id)`; position = rank by `seq`                                 |
-| `webhooks`, `webhook_events`, `webhook_deliveries`, `webhook_attempts` | Outbox: one logical delivery per `(webhook, event)`; one row per HTTP attempt            |
+| Table                                                                  | Notes                                                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `users`                                                                | Unique `lower(email)` (R34)                                                                                               |
+| `sessions`                                                             | `token_hash` (SHA-256), `expires_at` (24 h), `revoked_at` (logout)                                                        |
+| `login_failures`                                                       | Sliding-window lockout per lowercased email (R37)                                                                         |
+| `orgs`, `memberships`                                                  | `slug` unique with a regex check; PK `(org_id, user_id)`; `role` check                                                    |
+| `events`, `event_covers`                                               | Local and UTC times; `ends_at > starts_at` check; status enum                                                             |
+| `ticket_types`                                                         | `sold_count`, `held_count`, and the check `sold_count + held_count <= quantity`                                           |
+| `orders`, `order_items`                                                | Status enum; `org_id` denormalised for the org order list; unit price snapshot                                            |
+| `tickets`                                                              | `code` unique and random; status enum; `price_cents` snapshot; `order_id` null for comps                                  |
+| `refunds`, `refund_tickets`                                            | `ticket_id` unique, so a ticket is refunded at most once                                                                  |
+| `ledger_entries`                                                       | Append-only (a trigger blocks UPDATE and DELETE); one `payment` per order                                                 |
+| `teams`, `team_members` (delta-1)                                      | Parent in the same org (composite FK); one role per (team, user); memberships cascade from org membership and team delete |
+| `idempotency_keys`                                                     | PK `(user_id, operation, key)`; fingerprint plus stored response                                                          |
+| `waitlist_entries`                                                     | PK `(ticket_type_id, user_id)`; position = rank by `seq`                                                                  |
+| `webhooks`, `webhook_events`, `webhook_deliveries`, `webhook_attempts` | Outbox: one logical delivery per `(webhook, event)`; one row per HTTP attempt                                             |
 
 ### Core tables
 
@@ -91,6 +92,11 @@ erDiagram
     refunds ||--o| ledger_entries : "one refund entry"
     users ||--o{ idempotency_keys : "PK user, operation, key"
     ticket_types ||--o{ waitlist_entries : ""
+    orgs ||--o{ teams : "nested, max 5 levels"
+    teams |o--o{ teams : parent
+    teams ||--o{ team_members : ""
+    memberships ||--o{ team_members : "cascade"
+    teams |o--o{ events : "team_id (null = no team)"
 
     ticket_types {
         int quantity
@@ -176,6 +182,11 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   once, the second therefore gets 409 `last_owner` (D18).
 - **Event edits vs cancel (R54).** Event and ticket-type writes lock the event
   row, so a cancel and a publish or edit run one after the other (D20).
+- **Team tree and team membership (delta-1).** Every team create, move or
+  delete and every team-member add or remove locks the org row, then checks
+  depth (≤ 5), cycles and the first/last-team rule against a tree that can't
+  change underneath (D30). Two crossing moves: the second sees the first and
+  gets 400 `team_cycle`.
 - **One org per slug, one membership per user (R40, R44).** The unique `slug`
   constraint and the `(org_id, user_id)` primary key settle races. A
   `23505` error becomes 409 `slug_taken`, and `ON CONFLICT DO NOTHING` gives

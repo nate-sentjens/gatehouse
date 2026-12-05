@@ -17,7 +17,8 @@ import {
 } from "../lib/events.js";
 import { lockAndReleaseExpiredHolds } from "../lib/inventory.js";
 import { isValidTimeZone, resolveLocalTime } from "../lib/localtime.js";
-import { isUuid, requireMember } from "../lib/orgs.js";
+import { isUuid, lockOrgRow, requireMember } from "../lib/orgs.js";
+import { loadTeam, rawTeamRef } from "../lib/teams.js";
 import {
   createEventBody,
   createTicketTypeBody,
@@ -120,24 +121,34 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     const { userId } = caller(req);
     const { orgId } = req.params;
     await requireMember(pool, orgId, userId);
-    const body = parseBody(createEventBody, req.body);
-    const t = resolveEventTimes(body.timezone, body.starts_at_local, body.ends_at_local);
-    const { rows } = await pool.query<EventRow>(
-      `INSERT INTO events AS e (org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    const teamRef = rawTeamRef(req.body, "team_id");
+    const row = await withTx(pool, async (tx) => {
+      // delta-1 (D30): FOR SHARE on the org row, so a team delete can't race this insert.
+      if (teamRef) {
+        await lockOrgRow(tx, orgId, "share");
+        await loadTeam(tx, orgId, teamRef); // R180: 404 if not a team of this org
+      }
+      const body = parseBody(createEventBody, req.body);
+      const t = resolveEventTimes(body.timezone, body.starts_at_local, body.ends_at_local);
+      const { rows } = await tx.query<EventRow>(
+        `INSERT INTO events AS e (org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, team_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING ${EVENT_COLUMNS}`,
-      [
-        orgId,
-        body.title,
-        body.description ?? "",
-        t.timezone,
-        t.starts_at_local,
-        t.ends_at_local,
-        t.starts_at,
-        t.ends_at,
-      ],
-    );
-    return reply.status(201).send({ event: eventView(rows[0]!) });
+        [
+          orgId,
+          body.title,
+          body.description ?? "",
+          t.timezone,
+          t.starts_at_local,
+          t.ends_at_local,
+          t.starts_at,
+          t.ends_at,
+          teamRef ?? null,
+        ],
+      );
+      return rows[0]!;
+    });
+    return reply.status(201).send({ event: eventView(row) });
   });
 
   // R49: every status, oldest first.

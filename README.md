@@ -124,6 +124,18 @@ migrations/        SQL schema; constraints enforce the invariants
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 
+## Spec changes
+
+**delta-1, Addendum A: teams** (`spec/delta-1.md`, SPEC.md R159–R187, D25–D31).
+
+| R-ids     | What changed                                                                                                                   | Feature | Status   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- | -------- |
+| R159–R171 | Nested teams (≤ 5 levels) and team membership with `lead`/`member` roles                                                       | F17     | built    |
+| R172–R182 | Staff in teams only see and manage events they cover; events gain `team_id`                                                    | F18     | pending  |
+| R183–R186 | Leads refund and see the ledger for events they lead; lead-owned webhooks (with F11)                                           | F19     | pending  |
+| R187      | Error codes `team_too_deep`, `team_cycle`, `team_not_empty`; `already_member` for teams                                        | F17     | built    |
+| changed   | R18, R19, R21–R23, R25, R26, R46, R48–R51, R112, R140–R143 now carry the team rules (struck-through originals kept in SPEC.md) | F17–F19 | as above |
+
 ## Harness
 
 This repo was built with Claude Code and a harness written before the event.
