@@ -101,6 +101,7 @@ request flow and concurrency, and `docs/API.md` for the endpoints as built.
 API reference:
 
 - [`docs/openapi.yaml`](docs/openapi.yaml): OpenAPI 3.1, incl. webhook payloads.
+- Security: [`docs/SECURITY.md`](docs/SECURITY.md) (threat model, controls, red-team results).
 - [`docs/api.html`](docs/api.html): the same document pre-rendered (Redoc); open it locally.
 - Online viewer: <https://petstore.swagger.io/?url=https://raw.githubusercontent.com/nate-sentjens/gatehouse/main/docs/openapi.yaml> (works once the repo is public).
 
@@ -144,6 +145,11 @@ migrations/        SQL schema; constraints enforce the invariants
   a ticket checked in or refunded while a large export runs can show either status.
 - Seat-waitlist (R228) and seated CSV import rows (R229) have no contract test (tests were
   locked); both were checked against the running stack with a scratch test before commit.
+- Red-team lows (`docs/SECURITY.md`): a webhook URL naming `metadata.google.internal.` with
+  a trailing dot passes the name check at registration (the delivery-time address check
+  still blocks the metadata IP); the documentation ranges 192.0.2.0/24, 198.51.100.0/24,
+  203.0.113.0/24 and 2001:db8::/32 aren't on the blocklist; a promo `amount` is capped at
+  100,000,000 cents (the `price_cents` cap; SPEC sets no maximum).
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 
