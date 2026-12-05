@@ -73,8 +73,11 @@ spec text ─▶ /spec ─▶ SPEC.md + features.json ─▶ (Nate reviews liter
   (deny rules and hooks still apply). Accept the trust dialog once at T=0.
 - Skills were rehearsed only partly before the event (see test results).
 - `semgrep --config auto` downloads rules, so it is advisory and fails soft offline.
-- If another `/ship` skill is installed at user level, check that `/ship` shows
-  this repo's description ("Final pre-submission checklist…").
+- Claude Code 2.1.337 has a built-in `/ship` (`ship-local`, commit + PR) that
+  takes precedence over a project skill named `/ship`; the interactive CLI showed
+  "Not loaded: your /ship". `.claude/settings.json` turns the built-in off with
+  `"skillOverrides": {"ship-local": "off"}` (takes effect on restart), so `/ship`
+  is this repo's checklist. Headless `-p` sessions don't register the built-in.
 
 ## Privacy gate (added at T=0, before the first app commit)
 This repo becomes public, so nothing from the author's machine that isn't about

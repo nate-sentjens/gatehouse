@@ -17,6 +17,7 @@ static_tests() {
   echo "== layer 1: static"
   cd "$ROOT" || exit 1
   check "settings.json is valid JSON" "jq -e . .claude/settings.json >/dev/null"
+  check "built-in /ship (ship-local) is off, so the project /ship loads" "jq -e '.skillOverrides[\"ship-local\"] == \"off\"' .claude/settings.json >/dev/null"
   for f in "$FIX"/*.json; do check "fixture $(basename "$f") is valid JSON" "jq -e . '$f' >/dev/null"; done
   for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do
     check "$f has name+description" "frontmatter '$f' | grep -q '^name: ' && frontmatter '$f' | grep -q '^description: '"
