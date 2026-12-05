@@ -177,6 +177,7 @@ erDiagram
         int fee_cents "snapshot"
         int tax_cents "snapshot"
         int refunded_cents "null until void"
+        int transfer_count "0-3 (F23)"
     }
     order_items {
         int unit_price_cents "snapshot at order create"
@@ -243,6 +244,13 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   redemption per user is a plain unique key on rows that exist only while
   the order is live. Release deletes the row and decrements by what it
   deleted, so racing releasers never double-count (D33).
+- **Ticket transfers (F23, R242).** A transfer locks only the ticket row,
+  selected by id *and* holder email (`FOR UPDATE`). Two transfers, a check-in
+  with the old code (which locks `WHERE code = …`) and a refund (order →
+  tickets) all queue on that row. The loser re-reads it after the lock: the
+  holder no longer matches (404), the code no longer matches (404), or it's
+  void or checked in (409). The order is never locked, so there's no cycle
+  with refunds (D36).
 - **Waitlist (F9, R116–R123).** Joins lock the ticket-type row, so
   positions are dense and duplicates serialise (the primary key is the
   backstop). Promotion runs inside every releasing transaction (order

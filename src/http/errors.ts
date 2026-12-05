@@ -41,6 +41,9 @@ export const ERROR_CODES = {
     "promo_code_exhausted",
     "promo_code_already_used",
     "max_redemptions_below_used",
+    // delta-2 (F23)
+    "transfer_closed",
+    "transfer_limit_reached",
   ],
   413: ["payload_too_large"],
   429: ["rate_limited"],

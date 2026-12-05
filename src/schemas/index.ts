@@ -39,6 +39,9 @@ export const createOrgBody = z.strictObject({
   slug: z.string().regex(/^[a-z0-9-]{3,40}$/, "3 to 40 lowercase letters, digits or hyphens"),
 });
 export const addMemberBody = z.strictObject({ email, role });
+
+/** R231, R235: `to_email` required, a valid email (equality with the holder is checked in the handler). */
+export const transferBody = z.strictObject({ to_email: email });
 export const patchMemberBody = z.strictObject({ role });
 
 // ---- events (R48, R51, R55–R60)
@@ -186,10 +189,10 @@ export const createPromoBody = z
     message: "percent discounts are 1 to 100",
     path: ["discount_value"],
   })
-  .refine(
-    (b) => !b.starts_at || !b.ends_at || Date.parse(b.ends_at) > Date.parse(b.starts_at),
-    { message: "ends_at must be after starts_at", path: ["ends_at"] },
-  );
+  .refine((b) => !b.starts_at || !b.ends_at || Date.parse(b.ends_at) > Date.parse(b.starts_at), {
+    message: "ends_at must be after starts_at",
+    path: ["ends_at"],
+  });
 
 /** R190: only these three; any other field (or none) is 400. */
 export const patchPromoBody = z

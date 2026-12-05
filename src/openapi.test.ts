@@ -22,9 +22,6 @@ import { ERROR_CODES } from "./http/errors.js";
 const PENDING = new Set<string>([
   // F22 seat map
   "GET /api/events/{eventId}/ticket-types/{ttId}/seats",
-  // F23 transfers
-  "POST /api/tickets/{ticketId}/transfer",
-  "GET /api/tickets/{ticketId}",
 ]);
 
 const METHODS = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];

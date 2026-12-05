@@ -90,6 +90,8 @@ x-error-codes:
 - promo_code_exhausted
 - promo_code_already_used
 - max_redemptions_below_used
+- transfer_closed
+- transfer_limit_reached
 - payload_too_large
 - rate_limited
 - internal_error
@@ -3428,8 +3430,6 @@ paths:
       description: |-
         Current holder only (authenticated user whose email matches `holder_email`, ignoring case); anyone else, the buyer included once the ticket is passed on, gets 404. Sets the new holder, issues a new code (the old one stops working), adds 1 to `transfer_count`; keeps id, order, seat and prices. Allowed only for a `valid` ticket while the event is published and hasn't started, at most 3 times. The response has no `code`. Fires `ticket.transferred`. Order: 404 → 400 → `ticket_void` → `ticket_checked_in` → `transfer_closed` → `transfer_limit_reached`.
 
-        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
-
         Spec: R231, R233, R234, R235, R236, R237, R238, R240, R242.
       security:
       - bearerAuth: []
@@ -3468,8 +3468,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: 'Ticket void or checked in, event not published or started, or already transferred 3 times. Codes:
-            `ticket_void`, `ticket_checked_in`. SPEC also defines `transfer_closed`, `transfer_limit_reached` here; those
-            codes are not yet in `src/http/errors.ts`, so this build cannot return them.'
+            `ticket_void`, `ticket_checked_in`, `transfer_closed`, `transfer_limit_reached`.'
           content:
             application/json:
               schema:
@@ -3485,14 +3484,13 @@ paths:
                           enum:
                           - ticket_void
                           - ticket_checked_in
-          x-planned-error-codes:
-          - transfer_closed
-          - transfer_limit_reached
+                          - transfer_closed
+                          - transfer_limit_reached
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: not-registered
+      x-implementation-status: implemented
   /api/tickets/{ticketId}:
     parameters:
     - $ref: '#/components/parameters/ticketId'
@@ -3503,8 +3501,6 @@ paths:
       summary: Get a ticket
       description: |-
         Current holder only (email match, ignoring case), with `code`; anyone else 404.
-
-        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
 
         Spec: R232, R241.
       security:
@@ -3527,7 +3523,7 @@ paths:
           $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      x-implementation-status: not-registered
+      x-implementation-status: implemented
 webhooks:
   order.paid:
     post:

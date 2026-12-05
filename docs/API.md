@@ -213,3 +213,16 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 - Using a code: `POST /api/events/{eventId}/orders` accepts `promo_code` (one per order, matched ignoring case). Unknown, inactive, outside its window, or not applying to any line → 400 `invalid_promo_code` (one message). Then, after `idempotency_conflict` and `sales_closed`: 409 `promo_code_already_used` (the user has a pending or paid order with it), 409 `promo_code_exhausted` (at `max_redemptions`), then `sold_out`.
   - Discount per eligible ticket: `floor(price × value / 100)` (percent) or `min(value, price)` (amount); fees are never discounted; tax is on the discounted price plus fee. The order shows `promo_code` and `discount_cents`; a result of 0 is paid at once and still counts.
   - Each order with a code is one redemption from creation. Expiry or cancelling unpaid (also by an event cancel) releases it; refunds never do. The code is part of the idempotency fingerprint; a replay never redeems again. Waitlist promotions never use codes.
+
+## Ticket transfers (F23, delta-2: R231–R243)
+
+| Method | Path | Who | Success |
+| --- | --- | --- | --- |
+| GET | `/api/tickets/{ticketId}` | current holder | `200 {ticket}` (with `code`) |
+| POST | `/api/tickets/{ticketId}/transfer` | current holder | `200 {ticket}` (no `code`) |
+
+- The current holder is the caller whose email matches `holder_email`, ignoring case. Anyone else, unknown or malformed ids included, gets 404, and so does the buyer once the ticket has moved on.
+- Body: `{to_email}`, a valid email different from the holder's (ignoring case), else 400 `validation_error`. The recipient needs no account; `holder_name` becomes their account name, or `null`.
+- Errors in order: 404 → 400 → 409 `ticket_void` → `ticket_checked_in` → `transfer_closed` (event not published, or it has started) → `transfer_limit_reached` (already 3 transfers).
+- A transfer sets `holder_email`, issues a new `code` (the old one checks in as 404), and adds 1 to `transfer_count`. `id`, order, seat and prices stay the same. It fires `ticket.transferred` with `{ticket (no code), from_email, to_email}`.
+- Who sees `code`: the current holder (`GET /api/tickets/{id}`, `GET /api/me/tickets`) and org owners/staff who can see the event. `GET /api/orders/{orderId}` shows the buyer every ticket of the order, without `code` for tickets someone else holds. Tickets now carry `transfer_count` and `seat` (`null` until seated types exist, F22).

@@ -48,13 +48,15 @@ export interface TicketRow {
   fee_cents: number;
   tax_cents: number;
   refunded_cents: number | null;
+  transfer_count: number;
   checked_in_at: Date | null;
   created_at: Date;
 }
 
 export const TICKET_COLUMNS =
   "k.id, k.order_id, k.ticket_type_id, k.event_id, k.holder_email, k.holder_name, k.code, " +
-  "k.status, k.price_paid_cents, k.fee_cents, k.tax_cents, k.refunded_cents, k.checked_in_at, k.created_at";
+  "k.status, k.price_paid_cents, k.fee_cents, k.tax_cents, k.refunded_cents, k.transfer_count, " +
+  "k.checked_in_at, k.created_at";
 
 /**
  * R94, R95 (D8): a pending order past `expires_at` is expired, even before the
@@ -98,8 +100,12 @@ export function orderView(row: OrderRow, items: OrderItemRow[]) {
   };
 }
 
-/** `ticket` shape (SPEC §2.6). */
-export function ticketView(row: TicketRow) {
+/**
+ * `ticket` shape (SPEC §2.6). `code` is left out (key absent) where the
+ * caller may not see it (R241, SPEC §4 "Who sees `code`"). `seat` is null
+ * until seated ticket types exist (F22).
+ */
+export function ticketView(row: TicketRow, opts: { code: boolean } = { code: true }) {
   return {
     id: row.id,
     order_id: row.order_id,
@@ -107,12 +113,14 @@ export function ticketView(row: TicketRow) {
     event_id: row.event_id,
     holder_email: row.holder_email,
     holder_name: row.holder_name,
-    code: row.code,
+    ...(opts.code ? { code: row.code } : {}),
+    seat: null as string | null,
     status: row.status,
     price_paid_cents: row.price_paid_cents,
     fee_cents: row.fee_cents,
     tax_cents: row.tax_cents,
     refunded_cents: row.refunded_cents,
+    transfer_count: row.transfer_count,
     checked_in_at: isoMillis(row.checked_in_at),
     created_at: isoMillis(row.created_at),
   };
@@ -147,14 +155,29 @@ export async function orderViews(db: Queryable, rows: OrderRow[]) {
   return rows.map((r) => orderView(r, items.get(r.id) ?? []));
 }
 
-/** `{order, tickets}` for one order. */
-export async function orderWithTickets(db: Queryable, order: OrderRow) {
+/**
+ * `{order, tickets}` for one order. With `holderEmail` (a buyer who isn't
+ * org staff for the event), codes of tickets someone else now holds are left
+ * out (R241); their `holder_email` is still shown.
+ */
+export async function orderWithTickets(db: Queryable, order: OrderRow, holderEmail?: string) {
   const items = await itemsByOrder(db, [order.id]);
   const { rows: tickets } = await db.query<TicketRow>(
     `SELECT ${TICKET_COLUMNS} FROM tickets k WHERE k.order_id = $1 ORDER BY k.seq`,
     [order.id],
   );
-  return { order: orderView(order, items.get(order.id) ?? []), tickets: tickets.map(ticketView) };
+  const mayShow = (t: TicketRow) =>
+    holderEmail === undefined || t.holder_email.toLowerCase() === holderEmail.toLowerCase();
+  return {
+    order: orderView(order, items.get(order.id) ?? []),
+    tickets: tickets.map((t) => ticketView(t, { code: mayShow(t) })),
+  };
+}
+
+/** R241: an org owner/staff member who can see this order's event sees every code. */
+export async function seesAllCodes(db: Queryable, order: OrderRow, userId: string) {
+  const scope = await memberScope(db, order.org_id, userId);
+  return scope !== null && scope !== undefined && (await canSeeEventId(db, scope, order.event_id));
 }
 
 export type OrderAccess = "buyer" | "org_member";

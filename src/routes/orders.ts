@@ -25,6 +25,7 @@ import {
   type OrderRow,
   orderViews,
   orderWithTickets,
+  seesAllCodes,
   TICKET_COLUMNS,
   type TicketRow,
   ticketView,
@@ -210,8 +211,9 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { orderId: string } }>("/orders/:orderId", async (req) => {
     const me = caller(req);
     const order = await loadOrder(pool, req.params.orderId);
-    await orderAccess(pool, order, me.userId);
-    return orderWithTickets(pool, order);
+    const access = await orderAccess(pool, order, me.userId);
+    const all = access === "org_member" || (await seesAllCodes(pool, order, me.userId));
+    return orderWithTickets(pool, order, all ? undefined : me.email);
   });
 
   // R99
