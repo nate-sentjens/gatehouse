@@ -155,13 +155,13 @@ migrations/        SQL schema; constraints enforce the invariants
 
 **delta-2, Addendum B: commerce** (`spec/delta-2.md`, SPEC.md R188–R245, D32–D40).
 
-| R-ids                 | What changed                                                                                                   | Feature | Status   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------- | ------- | -------- |
-| R203–R205, R207–R216  | Ticket fees and event tax; per-ticket price snapshot; order breakdown; refund, cancel and ledger amounts       | F20     | built    |
-| R188–R202, R206, R244, R245 | Promo codes: organizer routes, redemption at order create, release on expiry/cancel, concurrency, new error codes | F21     | built    |
-| R217–R230             | Reserved seats: seated ticket types, public seat map, seat orders, `seat_unavailable`, waitlist/CSV/transfer rules | F22     | built    |
-| R231–R243             | Ticket transfers, new codes, code visibility (R241), `ticket.transferred`, transfer races                      | F23     | built    |
-| changed               | R48, R51, R63, R64, R67, R70, R74, R93, R98, R99, R106, R114, R115, R120, R124, R127, R129, R130, R134, R144 now carry the delta-2 rules (struck-through originals kept in SPEC.md) | F20–F23 | as above |
+| R-ids                       | What changed                                                                                                                                                                        | Feature | Status   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- |
+| R203–R205, R207–R216        | Ticket fees and event tax; per-ticket price snapshot; order breakdown; refund, cancel and ledger amounts                                                                            | F20     | built    |
+| R188–R202, R206, R244, R245 | Promo codes: organizer routes, redemption at order create, release on expiry/cancel, concurrency, new error codes                                                                   | F21     | built    |
+| R217–R230                   | Reserved seats: seated ticket types, public seat map, seat orders, `seat_unavailable`, waitlist/CSV/transfer rules                                                                  | F22     | built    |
+| R231–R243                   | Ticket transfers, new codes, code visibility (R241), `ticket.transferred`, transfer races                                                                                           | F23     | built    |
+| changed                     | R48, R51, R63, R64, R67, R70, R74, R93, R98, R99, R106, R114, R115, R120, R124, R127, R129, R130, R134, R144 now carry the delta-2 rules (struck-through originals kept in SPEC.md) | F20–F23 | as above |
 
 ## Harness
 
@@ -189,7 +189,7 @@ See `HARNESS.md`.
 | F13 Attendee CSV import and export                                             | R129–R135                  | 14             | passing (`b0df930`) |
 | F14 Event cover images                                                         | R136–R139                  | 8              | passing (`411189b`) |
 | F15 Non-functional                                                             | R154–R156, R158            | 8              | not yet             |
-| F16 Permission matrix across org routes (slice after F4-F13)                   | R18–R27                    | 29             | not yet             |
+| F16 Permission matrix across org routes (slice after F4-F13)                   | R18–R27                    | 29             | passing (`ea4680b`) |
 | F17 Teams and team membership (delta-1)                                        | R159–R171, R187            | 19             | passing (`3243d4f`) |
 | F18 Team-scoped event access and event team_id (delta-1)                       | R172–R182                  | 11             | passing (`415e30d`) |
 | F19 Team lead powers                                                           | R183–R186                  | 7              | passing (`b1f1377`) |
@@ -198,7 +198,7 @@ See `HARNESS.md`.
 | F22 Reserved seats                                                             | R217–R230                  | 10             | passing (`cbca29c`) |
 | F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | passing (`0a7cb2f`) |
 
-Passing: 21 of 23 features. Generated from
+Passing: 22 of 23 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
