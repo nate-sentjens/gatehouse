@@ -74,6 +74,15 @@ export async function expireOrders(tx: Tx, orderIds: string[]): Promise<string[]
   return expired;
 }
 
+/**
+ * R154: "order `o` has a line for one of the ticket types in $1". It is
+ * written so the planner starts from the few expired pending orders (partial
+ * index) and probes `order_items` by primary key for each, instead of scanning
+ * every order line of a busy ticket type.
+ */
+const HOLDS_ANY_OF_PARAM1 = `EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS want(id)
+  JOIN order_items i ON i.order_id = o.id AND i.ticket_type_id = want.id)`;
+
 /** Ticket types held by the given orders (no locks). */
 async function ticketTypesOf(tx: Tx, orderIds: string[]): Promise<string[]> {
   if (orderIds.length === 0) return [];
@@ -98,8 +107,8 @@ async function ticketTypesOf(tx: Tx, orderIds: string[]): Promise<string[]> {
 export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]): Promise<void> {
   if (ticketTypeIds.length === 0) return;
   const { rows: due } = await tx.query<{ id: string }>(
-    `SELECT DISTINCT i.order_id AS id FROM order_items i JOIN orders o ON o.id = i.order_id
-      WHERE i.ticket_type_id = ANY($1::uuid[]) AND o.status = 'pending' AND o.expires_at <= now()`,
+    `SELECT o.id FROM orders o
+      WHERE o.status = 'pending' AND o.expires_at <= now() AND ${HOLDS_ANY_OF_PARAM1}`,
     [ticketTypeIds],
   );
   const lockSet = [
@@ -115,8 +124,7 @@ export async function lockAndReleaseExpiredHolds(tx: Tx, ticketTypeIds: string[]
   const { rows } = await tx.query<{ id: string }>(
     `SELECT o.id FROM orders o
       WHERE o.status = 'pending' AND o.expires_at <= now()
-        AND EXISTS (SELECT 1 FROM order_items i
-                     WHERE i.order_id = o.id AND i.ticket_type_id = ANY($1::uuid[]))
+        AND ${HOLDS_ANY_OF_PARAM1}
         AND NOT EXISTS (SELECT 1 FROM order_items i
                          WHERE i.order_id = o.id AND NOT (i.ticket_type_id = ANY($2::uuid[])))
       ORDER BY o.id

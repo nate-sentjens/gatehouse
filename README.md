@@ -42,6 +42,34 @@ Data persists across `docker compose restart`. `docker compose down -v` resets i
 The contract tests in `tests/contract/` are written from `SPEC.md` alone, and
 each test is named with its requirement id.
 
+### Load (R154)
+
+`scripts/load.sh` seeds the R154 dataset once (`scripts/load-seed.sh`: one org
+with 100 published events, 5,000 paid orders, 10,000 tickets and 5,000 ledger
+entries) and runs `load/smoke.js` in k6 (Docker) with 50 concurrent clients:
+10 s ramp, 40 s at 50 VUs. Each iteration hits the public event list and
+detail, an order detail, the org order list, the ledger (lists at the default
+limit), and an order creation on one ticket type. Thresholds: p95 < 500 ms
+per endpoint, no 5xx, < 1 % failed. The attendee list is added with F10.
+
+Baseline, 2026-12-05 (laptop, Docker Desktop, `ORDER_HOLD_SECONDS=6`): every
+threshold passes; 118,818 requests, 0 failed, 0 5xx.
+
+| Endpoint                       | p95      | p99      |
+| ------------------------------ | -------- | -------- |
+| `GET /api/events`              | 6.1 ms   | 7.3 ms   |
+| `GET /api/events/{id}`         | 11.1 ms  | 13.2 ms  |
+| `GET /api/orders/{id}`         | 20.3 ms  | 24.3 ms  |
+| `GET /api/orgs/{id}/orders`    | 20.6 ms  | 24.5 ms  |
+| `GET /api/orgs/{id}/ledger`    | 20.6 ms  | 24.6 ms  |
+| `POST /api/events/{id}/orders` | 108.5 ms | 128.7 ms |
+
+Order creation is the slowest path because all 50 clients buy the same
+ticket type and queue on its row lock (by design, R82). Its expired-hold
+lookup starts from the partial index on pending orders and probes order lines
+by primary key, so its cost doesn't grow with the type's sales. Before this
+change it scanned every order line of the type: 20,219 lines in the first run.
+
 ## Architecture
 
 TypeScript on Node 22, Fastify 5, PostgreSQL 18, with plain SQL migrations that
@@ -58,7 +86,7 @@ src/
   schemas/         strict zod schemas for every request body
   routes/          one module per feature area
   db/              pool + transaction helper, migration runner
-  lib/             tokens, time formatting
+  lib/             tokens, time, orgs/events/orders helpers, inventory + expiry sweeper
 migrations/        SQL schema; constraints enforce the invariants
 ```
 
