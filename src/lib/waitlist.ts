@@ -57,20 +57,40 @@ export async function promoteWaitlist(tx: Tx, ticketTypeIds: string[]): Promise<
   }
 }
 
+/**
+ * Pop the first entry. A concurrent leave can delete the entry this statement
+ * picked (0 rows); then try the next one while entries remain, so the unit
+ * isn't left on public sale while someone waits (R123, security review).
+ */
+async function popFirst(
+  tx: Tx,
+  ttId: string,
+): Promise<{ user_id: string; email: string; name: string } | undefined> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const { rows } = await tx.query<{ user_id: string; email: string; name: string }>(
+      `WITH first AS (
+         DELETE FROM waitlist_entries
+          WHERE (ticket_type_id, user_id) = (
+            SELECT ticket_type_id, user_id FROM waitlist_entries
+             WHERE ticket_type_id = $1 ORDER BY seq LIMIT 1)
+         RETURNING user_id
+       )
+       SELECT u.id AS user_id, u.email, u.name FROM first JOIN users u ON u.id = first.user_id`,
+      [ttId],
+    );
+    if (rows[0]) return rows[0];
+    const { rows: left } = await tx.query(
+      "SELECT 1 FROM waitlist_entries WHERE ticket_type_id = $1 LIMIT 1",
+      [ttId],
+    );
+    if (left.length === 0) return undefined;
+  }
+  return undefined;
+}
+
 /** Pop the first entry and give them one unit. False when the list is empty. */
 async function promoteOne(tx: Tx, t: TypeState): Promise<boolean> {
-  const { rows: popped } = await tx.query<{ user_id: string; email: string; name: string }>(
-    `WITH first AS (
-       DELETE FROM waitlist_entries
-        WHERE (ticket_type_id, user_id) = (
-          SELECT ticket_type_id, user_id FROM waitlist_entries
-           WHERE ticket_type_id = $1 ORDER BY seq LIMIT 1)
-       RETURNING user_id
-     )
-     SELECT u.id AS user_id, u.email, u.name FROM first JOIN users u ON u.id = first.user_id`,
-    [t.id],
-  );
-  const who = popped[0];
+  const who = await popFirst(tx, t.id);
   if (!who) return false;
 
   // D34: priced at promotion time, never with a promo code (R202).

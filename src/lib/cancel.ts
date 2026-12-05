@@ -12,9 +12,8 @@ import { releaseRedemptions } from "./promo.js";
  *
  * Lock order: event (FOR NO KEY UPDATE, so inserts elsewhere whose foreign
  * key checks take FOR KEY SHARE on it don't block) → the event's live orders (id order) → their tickets →
- * ticket types (id order). Pay, order cancel and refunds lock order → tickets
- * → ticket types too, and order creation takes the event FOR SHARE before any
- * ticket type, so none of them can deadlock with this. The sweeper and the
+ * ticket types (id order). Order cancel locks order → tickets → ticket types
+ * too; pay, refunds and order creation take the event FOR SHARE first, so none of them can deadlock with this. The sweeper and the
  * create-time expiry lock ticket types first but take orders with SKIP
  * LOCKED, so they never wait on an order this holds. No org row lock is taken
  * (if one is ever added, it must come first, before the event).
@@ -55,13 +54,16 @@ export async function cancelEventCascade(
 
   // A waitlist promotion that committed after the order SELECT above (it ran
   // under ticket-type locks we now hold, so it has committed or will wait and
-  // then see `cancelled`) left a new pending order: pick those up too. SKIP
-  // LOCKED: a pay or order cancel holding one waits on our ticket-type locks
-  // and then refuses (pay rechecks the event) or cancels it itself.
+  // then see `cancelled`) left a new order: pending, or paid when it was free.
+  // Pick those up too (security review: free promotions were missed). Pay and
+  // refund take the event FOR SHARE first, so neither can hold one. SKIP
+  // LOCKED: an order cancel holding one waits on our ticket-type locks and
+  // then cancels it itself.
   const known = orders.map((o) => o.id);
   const { rows: late } = await tx.query<OrderRow>(
     `SELECT ${ORDER_COLUMNS} FROM orders o
-      WHERE o.event_id = $1 AND o.status = 'pending' AND NOT (o.id = ANY($2::uuid[]))
+      WHERE o.event_id = $1 AND o.status IN ('pending', 'paid', 'partially_refunded')
+        AND NOT (o.id = ANY($2::uuid[]))
       ORDER BY o.id FOR UPDATE SKIP LOCKED`,
     [event.id, known],
   );

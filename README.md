@@ -119,10 +119,14 @@ migrations/        SQL schema; constraints enforce the invariants
   wrong-password logins → 10 × 401, 2 × 429; correct logins at 9 failures → 200), but the
   contract test only asserts no 5xx and a later 429. Left as is: the tests are locked.
 - Security review deferrals (D24): no per-IP rate limit on register/login (only the per-email
-  login lockout); a pending order of a cancelled event can still be paid until F12's cascade;
-  pagination cursors are signed but readable, so `seq` gaps reveal volume.
-- `order.refunded` (R111) and `ticket.checked_in` webhooks are written with F11 (webhook outbox).
-  Refunds and check-in are otherwise built.
+  login lockout); pagination cursors are signed but readable, so `seq` gaps reveal volume.
+- Security review deferrals for F12/F9/F21 (D33, D38, D39): there's no rate limit on order
+  create. So with a reused Idempotency-Key, a user can test promo codes without side effects
+  (400 for an invalid code, 409 for a valid one). While the sweeper is releasing an expired
+  order's redemption, an order on another ticket type with the same code can get a false 409
+  `promo_code_exhausted`. A waitlist join or a promo code create/PATCH racing an event cancel can
+  slip in just before the cancel commits. The promo lock-order exception (D33) also covers the
+  sweeper; a deadlock is retried 3 times before a 500.
 - Token expiry (R31, 24 hours): covered by a unit test of the lifetime and the
   `expires_at > now()` check in the auth query; no black-box test, since it would take 24 hours.
 

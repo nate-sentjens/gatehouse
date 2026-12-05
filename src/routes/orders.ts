@@ -145,15 +145,16 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
       throw errors.badRequest("invalid_card", "Card number is not valid");
     }
     return withTx(pool, async (tx) => {
-      const locked = await lockPendingOrder(tx, order.id);
-      // F12 (D38): an order the cancel cascade couldn't lock (a waitlist
-      // promotion that committed during it) must not be paid. Read after the
-      // ticket-type locks, which the cascade holds until it commits.
-      await lockOrderTicketTypes(tx, locked.id);
+      // F12 (D38, security review): take the event FOR SHARE before the order,
+      // like order create. A pay can't commit while the cancel cascade holds
+      // the event, so it pays before the cascade (and is refunded by it) or
+      // after, and sees `cancelled`.
       const { rows: ev } = await tx.query<{ status: string }>(
-        "SELECT status FROM events WHERE id = $1",
-        [locked.event_id],
+        "SELECT status FROM events WHERE id = $1 FOR SHARE",
+        [order.event_id],
       );
+      const locked = await lockPendingOrder(tx, order.id);
+      await lockOrderTicketTypes(tx, locked.id);
       if (ev[0]?.status === "cancelled") {
         throw errors.conflict("invalid_order_state", "This order is not pending");
       }

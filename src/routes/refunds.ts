@@ -96,6 +96,14 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
         // SHARE first (D30), so a lead removed mid-request can't still refund.
         await lockOrgRow(tx, orgId, "share");
         await assertMayRefund(tx, orgId, orderId, me.userId);
+        // F12 (D38, security review): the event FOR SHARE before the order, so
+        // a refund never holds a late order's tickets while the cancel
+        // cascade waits for them. Lock order: org → event → key → order.
+        await tx.query(
+          `SELECT 1 FROM events e JOIN orders o ON o.event_id = e.id
+            WHERE o.id = $1 FOR SHARE OF e`,
+          [orderId],
+        );
         const prior = await claimKey(tx, me.userId, "refund", key, fingerprint);
         if (prior) return prior;
         const response: StoredResponse = {
