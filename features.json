@@ -627,8 +627,28 @@
       "checkin-attendees.test.ts > R128: ?q= matches a case-insensitive substring of name or email",
       "teams.test.ts > R176 R124 R127 R134: check-in, attendees and CSV export of a hidden event are 404"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "checkin-attendees.test.ts > R124 R21: staff can check in",
+        "checkin-attendees.test.ts > R124 R27: outsiders get 404, the ticket holder gets 404, no token 401",
+        "checkin-attendees.test.ts > R124: a valid ticket becomes checked_in with checked_in_at",
+        "checkin-attendees.test.ts > R124: missing or non-string code returns 400",
+        "checkin-attendees.test.ts > R125: a second check-in returns 409 already_checked_in",
+        "checkin-attendees.test.ts > R125: concurrent scans of the same code: exactly one 200",
+        "checkin-attendees.test.ts > R126: a ticket for a different event of the same org returns 404",
+        "checkin-attendees.test.ts > R126: a void ticket returns 409 ticket_void",
+        "checkin-attendees.test.ts > R126: an unknown code returns 404",
+        "checkin-attendees.test.ts > R127 R14: limit and cursor page through attendees",
+        "checkin-attendees.test.ts > R127 R27: outsiders get 404, no token 401",
+        "checkin-attendees.test.ts > R127: paginated list of tickets with holder and status, every status included",
+        "checkin-attendees.test.ts > R128: % and _ in ?q= are matched literally",
+        "checkin-attendees.test.ts > R128: ?q= matches a case-insensitive substring of name or email"
+      ],
+      "check": "check.sh --full green (268 contract tests)",
+      "commit": "16c52c8",
+      "pending": "teams.test.ts R176 R124 R127 R134 runs with the CSV export (R134)"
+    }
   },
   {
     "id": "F11",
