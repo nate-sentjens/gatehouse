@@ -704,7 +704,18 @@
       "event-cancel.test.ts > R73: an event that has already started can be cancelled"
     ],
     "passes": false,
-    "evidence": null
+    "evidence": {
+      "tests": [
+        "event-cancel.test.ts > R69 R70: a free (price 0) order is voided on cancel with no refund ledger entry",
+        "event-cancel.test.ts > R73 R54: cancelling is permanent: re-cancel, publish, edit and ticket-type changes return 409 event_cancelled",
+        "event-cancel.test.ts > R73: a draft event can be cancelled",
+        "event-cancel.test.ts > R73: an event that has already started can be cancelled",
+        "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket"
+      ],
+      "check": "205/206 in scope; remaining test needs F9 waitlist route",
+      "commit": "d1b9b4e",
+      "pending": "event-cancel.test.ts > R69 R70 R71 R72 R53 (joins a waitlist: F9)"
+    }
   },
   {
     "id": "F13",
