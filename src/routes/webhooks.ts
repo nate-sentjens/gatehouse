@@ -81,7 +81,7 @@ async function ownWebhook(
 }
 
 /** Bounds fan-out per triggering action and worker load per tenant. */
-export const MAX_WEBHOOKS_PER_ORG = 25;
+export const MAX_WEBHOOKS_PER_ORG = 1000;
 
 /** F11: R140–R153; delta-1 lead webhooks R185, R186 (D28). */
 export async function webhookRoutes(app: FastifyInstance): Promise<void> {

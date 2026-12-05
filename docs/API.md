@@ -37,7 +37,7 @@ The **Status** column tracks the build. `501` means a stub that returns
 | GET    | `/api/orgs/{orgId}/events/{eventId}`                     | member              | built: `200 {event, ticket_types}`         |
 | PATCH  | `/api/orgs/{orgId}/events/{eventId}`                     | owner, staff        | built: `200 {event}`                       |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/publish`             | owner, staff        | built: `200 {event}`                       |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/cancel`              | owner               | built (no cascade yet): `200 {event}`      |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/cancel`              | owner               | built: `200 {event}` + cascade             |
 | POST   | `/api/orgs/{orgId}/events/{eventId}/ticket-types`        | owner, staff        | built: `201 {ticket_type}`                 |
 | PATCH  | `/api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}` | owner, staff        | built: `200 {ticket_type}`                 |
 | GET    | `/api/events`                                            | none                | built: `200 {items, next_cursor}`          |
@@ -115,7 +115,13 @@ Tokens are 256-bit random base64url strings. The server stores only their SHA-25
 - `GET /api/orgs/{orgId}/events/{eventId}` (member) → `200 {event, ticket_types}`, any status; 404 if hidden.
 - `PATCH /api/orgs/{orgId}/events/{eventId}` (owner, staff): any subset of the create fields → `200 {event}`. The sent fields are merged with the stored ones and the UTC times are recomputed, so changing `timezone` keeps the local times. Changing `team_id` needs the owner role, or leading both the event's current team and the new one; a lead can't move an event to no team; anyone else who can see the event → 403 `forbidden`. Sending the current `team_id` is not a change. Errors, in order: 404 (event hidden or unknown), 404 (`team_id` not a team of the org), 403 (move not allowed), 400 (`validation_error`, `invalid_local_time`), 409 `event_cancelled`.
 - `POST .../events/{eventId}/publish` (owner, staff) → `200 {event}`. An event with no ticket types → 409 `no_ticket_types`. Publishing an already published event → 200, unchanged. A cancelled event → 409 `event_cancelled`.
-- `POST .../events/{eventId}/cancel` (owner) → `200 {event}` with status `cancelled`. Staff → 403 `forbidden`. Cancelling again → 409 `event_cancelled`. Cancellation is permanent. The cascade (voiding tickets, refunds, waitlists) arrives with F12.
+- `POST .../events/{eventId}/cancel` (owner) → `200 {event}` with status `cancelled`. Staff → 403 `forbidden`. Cancelling again → 409 `event_cancelled`. Cancellation is permanent. Drafts and started events can be cancelled. In the same transaction (F12: R69–R72, R213):
+  - every ticket not already void becomes `void` (checked-in tickets included) with `refunded_cents = price_paid_cents + fee_cents + tax_cents`;
+  - each paid or partially refunded order becomes `refunded`; if it pays money back, one refund (reason `event_cancelled`), one `refund` ledger entry for the sum, and one `order.refunded` webhook `{order, refund}`. Free orders get no ledger entry;
+  - pending orders become `cancelled` (or `expired` if already past their hold) and release their holds;
+  - the waitlists of the event's ticket types are cleared; nobody is promoted;
+  - then `event.cancelled` fires with `{event}`.
+    The public routes then 404 and new orders get 404.
 - There is no route to delete an event (R28). `DELETE` → 404.
 - `POST .../events/{eventId}/ticket-types` (owner, staff) `{name, price_cents, quantity, max_per_order?, sales_start?, sales_end?, fee_cents?}` → `201 {ticket_type}`. `max_per_order` defaults to 10. `fee_cents` (delta-2, R203) is a per-ticket service fee, 0–100,000,000, default 0; settable on PATCH too. Public responses include `fee_cents` and the event's `tax_rate_bps` (R210). `sales_start` and `sales_end` must be ISO 8601 with `Z` or an offset, and are normalised to UTC. `sales_end` must be after `sales_start`. A cancelled event → 409 `event_cancelled`.
 - `PATCH .../ticket-types/{ttId}` (owner, staff): any subset → `200 {ticket_type}`. `null` clears `sales_start` or `sales_end`. Lowering `quantity` below sold + held → 409 `quantity_below_sold`. A ticket type of another event → 404.

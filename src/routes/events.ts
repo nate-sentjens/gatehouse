@@ -27,6 +27,8 @@ import { lockAndReleaseExpiredHolds } from "../lib/inventory.js";
 import { isValidTimeZone, resolveLocalTime } from "../lib/localtime.js";
 import { isUuid, lockOrgRow } from "../lib/orgs.js";
 import { loadTeam, rawTeamRef } from "../lib/teams.js";
+import { cancelEventCascade } from "../lib/cancel.js";
+import { emitWebhookEvent } from "../lib/webhooks.js";
 import {
   createEventBody,
   createTicketTypeBody,
@@ -287,7 +289,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  // R53, R20, R54: owner only. The cascade (R69–R73) lands with F12.
+  // R53, R20, R54: owner only. F12 cascade (R69–R73, R213) in the same transaction.
   app.post<{ Params: EventParams }>("/orgs/:orgId/events/:eventId/cancel", async (req) => {
     const { userId } = caller(req);
     const { orgId, eventId } = req.params;
@@ -295,12 +297,22 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       const { scope, event } = await orgEvent(tx, orgId, userId, eventId);
       if (scope.role !== "owner") throw errors.forbidden("Only owners can cancel events");
       assertNotCancelled(event);
+      // The event row is locked FOR NO KEY UPDATE (orgEvent): new orders wait, then 404.
+      await cancelEventCascade(tx, event);
       const { rows } = await tx.query<EventRow>(
         `UPDATE events AS e SET status = 'cancelled', cancelled_at = now()
           WHERE e.id = $1 RETURNING ${EVENT_COLUMNS}`,
         [event.id],
       );
-      return { event: eventView(rows[0]!) };
+      const view = eventView(rows[0]!);
+      // R72: after the order.refunded events, in the same transaction.
+      await emitWebhookEvent(tx, {
+        orgId: event.org_id,
+        eventId: event.id,
+        type: "event.cancelled",
+        data: { event: view },
+      });
+      return { event: view };
     });
   });
 

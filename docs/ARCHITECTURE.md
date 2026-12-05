@@ -223,6 +223,16 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   their ticket types (D17 order) in one transaction. Duplicate refunds of a
   ticket serialise on the order row; refund vs check-in serialises on the
   ticket row, so a ticket is never both void and checked in (D23).
+- **Event cancel (F12, R69–R73).** One transaction: event `FOR NO KEY UPDATE`
+  (not `FOR UPDATE`, which would block the foreign-key checks of inserts in
+  pay, refund and check-in and deadlock with them) →
+  the event's live orders in id order → their tickets → ticket types in id
+  order. Order creation takes the event `FOR SHARE` first, so it waits and
+  then sees `cancelled` (404). Pay, order cancel and refunds take order →
+  tickets → ticket types, the same direction, and check-in takes only the
+  ticket row, so none can deadlock with the cascade. The sweeper takes
+  orders with `SKIP LOCKED`. No org row lock is taken; if one is ever needed
+  it must come first (D38).
 - **Overload (R154).** The DB pool is bounded and statements time out; a
   request that can't get a connection in time gets 503 with `Retry-After`
   rather than hanging (D21).

@@ -98,6 +98,11 @@ export function ticketTypeView(row: TicketTypeRow) {
 /**
  * An event of `orgId`, or 404 (unknown, malformed, or in another org: R12).
  * `forUpdate` locks the row so status checks and writes don't race publish/cancel.
+ * It takes `FOR NO KEY UPDATE`: it still conflicts with order creation's
+ * `FOR SHARE` and with itself, but not with the `FOR KEY SHARE` that foreign
+ * keys to `events` take when pay, refund or check-in insert tickets or
+ * webhook events while holding an order or ticket lock (F12 review: a plain
+ * `FOR UPDATE` here deadlocked against them).
  */
 export async function loadOrgEvent(
   db: Queryable,
@@ -108,7 +113,7 @@ export async function loadOrgEvent(
   if (!isUuid(eventId)) throw errors.notFound();
   const { rows } = await db.query<EventRow>(
     `SELECT ${EVENT_COLUMNS} FROM events e WHERE e.id = $1 AND e.org_id = $2${
-      forUpdate ? " FOR UPDATE" : ""
+      forUpdate ? " FOR NO KEY UPDATE" : ""
     }`,
     [eventId, orgId],
   );
