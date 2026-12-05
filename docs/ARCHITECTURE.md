@@ -243,6 +243,11 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
   `team_id` take the org row `FOR SHARE` before touching the event row
   (org → event, the same order everywhere), so a team delete, which holds
   the org row `FOR UPDATE`, can't race an event into the team it deletes.
+- **Permission decisions under the org lock (delta-1).** A refund re-checks
+  the caller's access (D27) inside its transaction after taking the org row
+  `FOR SHARE`; event create re-reads the caller's scope there when it sets a
+  `team_id`. Team membership changes hold the org row `FOR UPDATE`, so a lead
+  removed mid-request can't still refund, or create in a team they lost.
 - **Team tree and team membership (delta-1).** Every team create, move or
   delete and every team-member add or remove locks the org row, then checks
   depth (≤ 5), cycles and the first/last-team rule against a tree that can't
