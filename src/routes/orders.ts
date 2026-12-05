@@ -31,6 +31,7 @@ import {
 } from "../lib/orders.js";
 import { eventScope, visibleEventParams, visibleEventSql } from "../lib/access.js";
 import { isUuid } from "../lib/orgs.js";
+import { priceUnit, type UnitPrice, unitTotal } from "../lib/pricing.js";
 import { generateTicketCode } from "../lib/tokens.js";
 import { createOrderBody, payBody } from "../schemas/index.js";
 
@@ -236,6 +237,7 @@ interface PublishedEvent {
   id: string;
   org_id: string;
   starts_at: Date;
+  tax_rate_bps: number;
 }
 
 /** R75: a published event, else 404. `share` locks it against a concurrent cancel. */
@@ -246,7 +248,7 @@ async function publishedEvent(
 ): Promise<PublishedEvent> {
   if (!isUuid(eventId)) throw errors.notFound();
   const { rows } = await db.query<PublishedEvent>(
-    `SELECT id, org_id, starts_at FROM events WHERE id = $1 AND status = 'published'${
+    `SELECT id, org_id, starts_at, tax_rate_bps FROM events WHERE id = $1 AND status = 'published'${
       share ? " FOR SHARE" : ""
     }`,
     [eventId],
@@ -276,6 +278,7 @@ async function createOrder(
   const { rows: tts } = await tx.query<{
     id: string;
     price_cents: number;
+    fee_cents: number;
     quantity: number;
     sold_count: number;
     held_count: number;
@@ -283,7 +286,7 @@ async function createOrder(
     sales_end: Date | null;
     now: Date;
   }>(
-    `SELECT id, price_cents, quantity, sold_count, held_count, sales_start, sales_end, clock_timestamp() AS now
+    `SELECT id, price_cents, fee_cents, quantity, sold_count, held_count, sales_start, sales_end, clock_timestamp() AS now
        FROM ticket_types WHERE id = ANY($1::uuid[])`,
     [ids],
   );
@@ -301,10 +304,13 @@ async function createOrder(
     }
   }
 
-  const total = lines.reduce(
-    (sum, l) => sum + l.quantity * byId.get(l.ticket_type_id)!.price_cents,
-    0,
-  );
+  // R205, R209 (D34): price each line now, under the ticket-type locks; the
+  // snapshot never changes. R208: free only when the total is 0.
+  const units: UnitPrice[] = lines.map((l) => {
+    const t = byId.get(l.ticket_type_id)!;
+    return priceUnit(t.price_cents, t.fee_cents, event.tax_rate_bps);
+  });
+  const total = lines.reduce((sum, l, i) => sum + l.quantity * unitTotal(units[i]!), 0);
   const free = total === 0;
   const { rows: orders } = await tx.query<OrderRow>(
     `INSERT INTO orders AS o (user_id, event_id, org_id, status, total_cents, expires_at, paid_at)
@@ -322,10 +328,18 @@ async function createOrder(
   );
   const order = orders[0]!;
   await tx.query(
-    `INSERT INTO order_items (order_id, ticket_type_id, quantity, unit_price_cents)
-     SELECT $1, x.id, x.q, t.price_cents
-       FROM unnest($2::uuid[], $3::int[]) AS x(id, q) JOIN ticket_types t ON t.id = x.id`,
-    [order.id, ids, lines.map((l) => l.quantity)],
+    `INSERT INTO order_items (order_id, ticket_type_id, quantity, unit_price_cents,
+                              unit_discount_cents, unit_fee_cents, unit_tax_cents)
+     SELECT $1, x.* FROM unnest($2::uuid[], $3::int[], $4::int[], $5::int[], $6::int[], $7::int[]) AS x`,
+    [
+      order.id,
+      ids,
+      lines.map((l) => l.quantity),
+      units.map((u) => u.unit_price_cents),
+      units.map((u) => u.unit_discount_cents),
+      units.map((u) => u.unit_fee_cents),
+      units.map((u) => u.unit_tax_cents),
+    ],
   );
   // Guarded counter update; the table's check constraint is the backstop (R82).
   const column = free ? "sold_count" : "held_count";
@@ -381,32 +395,37 @@ async function settleHeldAsSold(tx: Tx, orderId: string): Promise<void> {
 
 /** R93, R102, R103: one ticket per unit, holder = buyer, random code, price snapshot. */
 async function issueTickets(tx: Tx, orderId: string, me: Caller): Promise<void> {
-  const { rows: items } = await tx.query<{
-    ticket_type_id: string;
-    quantity: number;
-    unit_price_cents: number;
-  }>(
-    `SELECT i.ticket_type_id, i.quantity, i.unit_price_cents, o.event_id FROM order_items i
-       JOIN orders o ON o.id = i.order_id WHERE i.order_id = $1 ORDER BY i.ticket_type_id`,
+  const { rows: items } = await tx.query<UnitPrice & { ticket_type_id: string; quantity: number }>(
+    `SELECT i.ticket_type_id, i.quantity, i.unit_price_cents, i.unit_discount_cents,
+            i.unit_fee_cents, i.unit_tax_cents
+       FROM order_items i WHERE i.order_id = $1 ORDER BY i.ticket_type_id`,
     [orderId],
   );
   const ttIds: string[] = [];
-  const prices: number[] = [];
+  const paid: number[] = [];
+  const fees: number[] = [];
+  const taxes: number[] = [];
   const codes: string[] = [];
   for (const it of items) {
     for (let n = 0; n < it.quantity; n++) {
       ttIds.push(it.ticket_type_id);
-      prices.push(it.unit_price_cents);
+      // R205: tickets copy their line's snapshot.
+      paid.push(it.unit_price_cents - it.unit_discount_cents);
+      fees.push(it.unit_fee_cents);
+      taxes.push(it.unit_tax_cents);
       codes.push(generateTicketCode());
     }
   }
   await tx.query(
-    `INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code, price_cents)
-     SELECT o.event_id, x.tt, o.id, $2, $3, x.code, x.price
-       FROM orders o, unnest($4::uuid[], $5::text[], $6::int[]) WITH ORDINALITY AS x(tt, code, price, n)
+    `INSERT INTO tickets (event_id, ticket_type_id, order_id, holder_email, holder_name, code,
+                          price_paid_cents, fee_cents, tax_cents)
+     SELECT o.event_id, x.tt, o.id, $2, $3, x.code, x.paid, x.fee, x.tax
+       FROM orders o,
+            unnest($4::uuid[], $5::text[], $6::int[], $7::int[], $8::int[])
+              WITH ORDINALITY AS x(tt, code, paid, fee, tax, n)
       WHERE o.id = $1
       ORDER BY x.n`,
-    [orderId, me.email, me.name, ttIds, codes, prices],
+    [orderId, me.email, me.name, ttIds, codes, paid, fees, taxes],
   );
 }
 

@@ -1,6 +1,7 @@
 import type { Queryable } from "../db/pool.js";
 import { errors } from "../http/errors.js";
 import { canSeeEventId, memberScope } from "./access.js";
+import { orderTotals, type UnitPrice } from "./pricing.js";
 import { isoMillis } from "./time.js";
 
 export type OrderStatus =
@@ -21,12 +22,14 @@ export interface OrderRow {
 export const ORDER_COLUMNS =
   "o.id, o.user_id, o.event_id, o.org_id, o.status, o.total_cents, o.expires_at, o.card_last4, o.created_at";
 
-export interface OrderItemRow {
+export interface OrderItemRow extends UnitPrice {
   order_id: string;
   ticket_type_id: string;
   quantity: number;
-  unit_price_cents: number;
 }
+
+const ITEM_COLUMNS =
+  "order_id, ticket_type_id, quantity, unit_price_cents, unit_discount_cents, unit_fee_cents, unit_tax_cents";
 
 export interface TicketRow {
   id: string;
@@ -34,16 +37,20 @@ export interface TicketRow {
   ticket_type_id: string;
   event_id: string;
   holder_email: string;
-  holder_name: string;
+  holder_name: string | null;
   code: string;
   status: "valid" | "void" | "checked_in";
+  price_paid_cents: number;
+  fee_cents: number;
+  tax_cents: number;
+  refunded_cents: number | null;
   checked_in_at: Date | null;
   created_at: Date;
 }
 
 export const TICKET_COLUMNS =
   "k.id, k.order_id, k.ticket_type_id, k.event_id, k.holder_email, k.holder_name, k.code, " +
-  "k.status, k.checked_in_at, k.created_at";
+  "k.status, k.price_paid_cents, k.fee_cents, k.tax_cents, k.refunded_cents, k.checked_in_at, k.created_at";
 
 /**
  * R94, R95 (D8): a pending order past `expires_at` is expired, even before the
@@ -58,8 +65,9 @@ export function effectiveStatus(
   return row.status;
 }
 
-/** `order` shape (SPEC §2.6). */
+/** `order` shape (SPEC §2.6); delta-2 adds the price breakdown (R207). */
 export function orderView(row: OrderRow, items: OrderItemRow[]) {
+  const totals = orderTotals(items);
   return {
     id: row.id,
     user_id: row.user_id,
@@ -68,7 +76,15 @@ export function orderView(row: OrderRow, items: OrderItemRow[]) {
       ticket_type_id: i.ticket_type_id,
       quantity: i.quantity,
       unit_price_cents: i.unit_price_cents,
+      unit_discount_cents: i.unit_discount_cents,
+      unit_fee_cents: i.unit_fee_cents,
+      unit_tax_cents: i.unit_tax_cents,
     })),
+    subtotal_cents: totals.subtotal_cents,
+    discount_cents: totals.discount_cents,
+    fees_cents: totals.fees_cents,
+    tax_cents: totals.tax_cents,
+    // Stored at creation (R93 payment entry); equals totals.total_cents.
     total_cents: row.total_cents,
     status: effectiveStatus(row),
     expires_at: isoMillis(row.expires_at),
@@ -88,6 +104,10 @@ export function ticketView(row: TicketRow) {
     holder_name: row.holder_name,
     code: row.code,
     status: row.status,
+    price_paid_cents: row.price_paid_cents,
+    fee_cents: row.fee_cents,
+    tax_cents: row.tax_cents,
+    refunded_cents: row.refunded_cents,
     checked_in_at: isoMillis(row.checked_in_at),
     created_at: isoMillis(row.created_at),
   };
@@ -101,7 +121,7 @@ export async function itemsByOrder(
   const map = new Map<string, OrderItemRow[]>();
   if (orderIds.length === 0) return map;
   const { rows } = await db.query<OrderItemRow>(
-    `SELECT order_id, ticket_type_id, quantity, unit_price_cents FROM order_items
+    `SELECT ${ITEM_COLUMNS} FROM order_items
       WHERE order_id = ANY($1::uuid[]) ORDER BY ticket_type_id`,
     [orderIds],
   );

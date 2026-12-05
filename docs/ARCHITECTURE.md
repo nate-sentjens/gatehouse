@@ -92,7 +92,7 @@ ascending (oldest first, R15), and a cursor is a signed `seq` bound to one list.
 | `orgs`, `memberships`                                                  | `slug` unique with a regex check; PK `(org_id, user_id)`; `role` check                                                    |
 | `events`, `event_covers`                                               | Local and UTC times; `ends_at > starts_at` check; status enum                                                             |
 | `ticket_types`                                                         | `sold_count`, `held_count`, and the check `sold_count + held_count <= quantity`                                           |
-| `orders`, `order_items`                                                | Status enum; `org_id` denormalised for the org order list; unit price snapshot                                            |
+| `orders`, `order_items`                                                | Status enum; `org_id` denormalised for the org order list; per-line price snapshot: price, discount, fee, tax (delta-2)   |
 | `tickets`                                                              | `code` unique and random; status enum; `price_cents` snapshot; `order_id` null for comps                                  |
 | `refunds`, `refund_tickets`                                            | `ticket_id` unique, so a ticket is refunded at most once                                                                  |
 | `ledger_entries`                                                       | Append-only (a trigger blocks UPDATE and DELETE); one `payment` per order                                                 |
@@ -133,6 +133,7 @@ erDiagram
     events {
         uuid org_id
         uuid team_id "null = no team; FK (org_id, team_id)"
+        int tax_rate_bps "0-2500 (delta-2)"
         text status "draft | published | cancelled"
     }
     teams {
@@ -145,6 +146,7 @@ erDiagram
         text role "lead | member"
     }
     ticket_types {
+        int fee_cents "0-100000000 (delta-2)"
         int quantity
         int sold_count
         int held_count "check sold + held <= quantity"
@@ -157,7 +159,16 @@ erDiagram
     tickets {
         text code "unique, random"
         text status "valid | checked_in | void"
-        int price_cents "snapshot"
+        int price_paid_cents "snapshot (delta-2)"
+        int fee_cents "snapshot"
+        int tax_cents "snapshot"
+        int refunded_cents "null until void"
+    }
+    order_items {
+        int unit_price_cents "snapshot at order create"
+        int unit_discount_cents
+        int unit_fee_cents
+        int unit_tax_cents "half-up, integer maths"
     }
     ledger_entries {
         text type "payment | refund; append-only"

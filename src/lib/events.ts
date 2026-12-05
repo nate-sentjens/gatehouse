@@ -10,6 +10,7 @@ export interface EventRow {
   id: string;
   org_id: string;
   team_id: string | null;
+  tax_rate_bps: number;
   title: string;
   description: string;
   timezone: string;
@@ -23,7 +24,7 @@ export interface EventRow {
 }
 
 export const EVENT_COLUMNS =
-  "e.id, e.org_id, e.team_id, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local, " +
+  "e.id, e.org_id, e.team_id, e.tax_rate_bps, e.title, e.description, e.timezone, e.starts_at_local, e.ends_at_local, " +
   "e.starts_at, e.ends_at, e.status, e.cover_updated_at, e.created_at";
 
 /** `event` shape (SPEC §2.6). `cover_url` is the public cover route once a cover exists. */
@@ -32,6 +33,7 @@ export function eventView(row: EventRow) {
     id: row.id,
     org_id: row.org_id,
     team_id: row.team_id,
+    tax_rate_bps: row.tax_rate_bps,
     title: row.title,
     description: row.description,
     timezone: row.timezone,
@@ -50,6 +52,7 @@ export interface TicketTypeRow {
   event_id: string;
   name: string;
   price_cents: number;
+  fee_cents: number;
   quantity: number;
   max_per_order: number;
   sales_start: Date | null;
@@ -62,7 +65,7 @@ export interface TicketTypeRow {
 }
 
 export const TICKET_TYPE_COLUMNS =
-  "t.id, t.event_id, t.name, t.price_cents, t.quantity, t.max_per_order, t.sales_start, " +
+  "t.id, t.event_id, t.name, t.price_cents, t.fee_cents, t.quantity, t.max_per_order, t.sales_start, " +
   "t.sales_end, t.sold_count, t.held_count, t.created_at";
 
 /**
@@ -82,6 +85,7 @@ export function ticketTypeView(row: TicketTypeRow) {
     event_id: row.event_id,
     name: row.name,
     price_cents: row.price_cents,
+    fee_cents: row.fee_cents,
     quantity: row.quantity,
     max_per_order: row.max_per_order,
     sales_start: isoSeconds(row.sales_start),

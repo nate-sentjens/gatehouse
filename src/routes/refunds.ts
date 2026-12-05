@@ -14,7 +14,9 @@ import {
 } from "../lib/idempotency.js";
 import { lockTicketTypes } from "../lib/inventory.js";
 import { ORDER_COLUMNS, type OrderRow, orderWithTickets } from "../lib/orders.js";
-import { isUuid, requireMember, requireOwner } from "../lib/orgs.js";
+import { canSeeTeam, eventScope, leadsTeam } from "../lib/access.js";
+import { isUuid, requireOwner } from "../lib/orgs.js";
+import { refundedAmount } from "../lib/pricing.js";
 import { isoMillis } from "../lib/time.js";
 import { refundBody } from "../schemas/index.js";
 
@@ -58,16 +60,22 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
       const me = caller(req);
       const { orgId, orderId } = req.params;
 
-      // 404: non-member, or an order that isn't in this org (R12); then 403 staff (R22).
-      // Checked before the replay, so a caller who lost access can't replay.
-      const role = await requireMember(pool, orgId, me.userId);
+      // Review #8, D27, in order, all before the replay (so a caller who lost
+      // access can't replay): 404 not a member → 404 order not in this org
+      // (R12) → 404 the caller can't see the order's event (R176) → 403
+      // neither owner nor a lead of that event (R22, R183).
+      const scope = await eventScope(pool, orgId, me.userId);
       if (!isUuid(orderId)) throw errors.notFound();
-      const { rows: found } = await pool.query<{ id: string }>(
-        "SELECT id FROM orders WHERE id = $1 AND org_id = $2",
+      const { rows: found } = await pool.query<{ id: string; team_id: string | null }>(
+        `SELECT o.id, e.team_id FROM orders o JOIN events e ON e.id = o.event_id
+          WHERE o.id = $1 AND o.org_id = $2`,
         [orderId, orgId],
       );
-      if (!found[0]) throw errors.notFound();
-      if (role !== "owner") throw errors.forbidden("Only owners can issue refunds");
+      const target = found[0];
+      if (!target || !canSeeTeam(scope, target.team_id)) throw errors.notFound();
+      if (scope.role !== "owner" && !leadsTeam(scope, target.team_id)) {
+        throw errors.forbidden("Only owners, or leads of this event, can issue refunds");
+      }
 
       // R110 (as R84): a completed same-key, same-body retry replays verbatim,
       // before the order-state and ticket checks.
@@ -116,10 +124,26 @@ export async function refundRoutes(app: FastifyInstance): Promise<void> {
          FROM ledger_entries WHERE org_id = $1`,
       [orgId],
     );
+    // R215 (D34): fees and tax charged and not refunded. Tickets exist only
+    // for paid orders; a refund keeps the fee, an event cancel returns it.
+    const { rows: kept } = await pool.query<{ fees: number; tax: number }>(
+      `SELECT COALESCE(sum(k.fee_cents) FILTER (WHERE k.void_reason IS DISTINCT FROM 'event_cancelled'), 0)::bigint AS fees,
+              COALESCE(sum(k.tax_cents) FILTER (WHERE k.status <> 'void'), 0)::bigint AS tax
+         FROM tickets k JOIN events e ON e.id = k.event_id
+        WHERE e.org_id = $1 AND k.order_id IS NOT NULL`,
+      [orgId],
+    );
     const { gross, refunded } = sums[0]!;
+    const { fees, tax } = kept[0]!;
     return {
       ...toPage(rows, page, scope, config.cursorSecret, ledgerView),
-      summary: { gross_cents: gross, refunded_cents: refunded, net_cents: gross - refunded },
+      summary: {
+        gross_cents: gross,
+        refunded_cents: refunded,
+        net_cents: gross - refunded,
+        fees_cents: fees,
+        tax_cents: tax,
+      },
     };
   });
 }
@@ -128,7 +152,9 @@ interface TicketState {
   id: string;
   ticket_type_id: string;
   status: "valid" | "void" | "checked_in";
-  price_cents: number;
+  price_paid_cents: number;
+  fee_cents: number;
+  tax_cents: number;
 }
 
 /**
@@ -153,7 +179,7 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
     throw errors.conflict("invalid_order_state", "Only paid orders can be refunded");
   }
   const { rows: tickets } = await tx.query<TicketState>(
-    `SELECT id, ticket_type_id, status, price_cents FROM tickets
+    `SELECT id, ticket_type_id, status, price_paid_cents, fee_cents, tax_cents FROM tickets
       WHERE order_id = $1 ORDER BY id FOR UPDATE`,
     [orderId],
   );
@@ -173,10 +199,12 @@ async function refundTickets(tx: Tx, orderId: string, ticketIds: string[]) {
   }
 
   const ids = picked.map((t) => t.id);
-  const amount = picked.reduce((sum, t) => sum + t.price_cents, 0);
+  // R212, R214: each ticket pays back price_paid + tax; fees are kept.
+  const amount = picked.reduce((sum, t) => sum + refundedAmount(t, "refund"), 0);
   await lockTicketTypes(tx, [...new Set(picked.map((t) => t.ticket_type_id))]);
   await tx.query(
-    `UPDATE tickets SET status = 'void', voided_at = now(), void_reason = 'refund'
+    `UPDATE tickets SET status = 'void', voided_at = now(), void_reason = 'refund',
+            refunded_cents = price_paid_cents + tax_cents
       WHERE id = ANY($1::uuid[])`,
     [ids],
   );

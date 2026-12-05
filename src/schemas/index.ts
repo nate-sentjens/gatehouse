@@ -48,6 +48,8 @@ const eventFields = {
   timezone: z.string().min(1).max(64),
   starts_at_local: localDateTime,
   ends_at_local: localDateTime,
+  // delta-2 (R204)
+  tax_rate_bps: z.int().min(0).max(2500),
 };
 // delta-1 (R179): `team_id` is a team of the org, or null for no team.
 const teamRef = id.nullable();
@@ -55,6 +57,7 @@ export const createEventBody = z.strictObject({
   ...eventFields,
   team_id: teamRef.optional(),
   description: eventFields.description.optional(),
+  tax_rate_bps: eventFields.tax_rate_bps.optional(),
 });
 export const patchEventBody = z.strictObject({
   team_id: teamRef.optional(),
@@ -63,6 +66,7 @@ export const patchEventBody = z.strictObject({
   timezone: eventFields.timezone.optional(),
   starts_at_local: eventFields.starts_at_local.optional(),
   ends_at_local: eventFields.ends_at_local.optional(),
+  tax_rate_bps: eventFields.tax_rate_bps.optional(),
 });
 
 // ---- ticket types (R63–R66)
@@ -73,6 +77,8 @@ const ticketTypeFields = {
   max_per_order: z.int().min(1).max(1000),
   sales_start: utcTimestamp.nullable(),
   sales_end: utcTimestamp.nullable(),
+  // delta-2 (R203)
+  fee_cents: z.int().min(0).max(100_000_000),
 };
 export const createTicketTypeBody = z.strictObject({
   name: ticketTypeFields.name,
@@ -81,6 +87,7 @@ export const createTicketTypeBody = z.strictObject({
   max_per_order: ticketTypeFields.max_per_order.optional(),
   sales_start: ticketTypeFields.sales_start.optional(),
   sales_end: ticketTypeFields.sales_end.optional(),
+  fee_cents: ticketTypeFields.fee_cents.optional(),
 });
 export const patchTicketTypeBody = z.strictObject({
   name: ticketTypeFields.name.optional(),
@@ -89,6 +96,7 @@ export const patchTicketTypeBody = z.strictObject({
   max_per_order: ticketTypeFields.max_per_order.optional(),
   sales_start: ticketTypeFields.sales_start.optional(),
   sales_end: ticketTypeFields.sales_end.optional(),
+  fee_cents: ticketTypeFields.fee_cents.optional(),
 });
 
 // ---- orders and payments (R74, R78, R88)

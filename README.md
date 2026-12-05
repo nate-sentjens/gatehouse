@@ -145,31 +145,31 @@ See `HARNESS.md`.
 
 <!-- traceability:start -->
 
-| Feature                                                                        | R-ids                | Contract tests | Status              |
-| ------------------------------------------------------------------------------ | -------------------- | -------------- | ------------------- |
-| F1 Runtime contract                                                            | R1–R16, R157         | 34             | not yet             |
-| F2 Register, log in, log out, tokens, login rate limit                         | R29–R38              | 17             | passing (`d5cd312`) |
-| F3 Orgs, members and roles                                                     | R17, R39–R47         | 20             | passing (`45f14a8`) |
-| F4 Events                                                                      | R28, R48–R62         | 30             | passing (`19a8f50`) |
-| F5 Ticket types and remaining inventory                                        | R63–R68              | 16             | passing (`19a8f50`) |
-| F6 Orders                                                                      | R74–R87, R98–R103    | 33             | passing (`54ace64`) |
-| F7 Mock payments, expiry and order cancellation                                | R88–R96              | 15             | passing (`54ace64`) |
-| F8 Refunds and ledger                                                          | R104–R115            | 25             | passing (`aecebc0`) |
-| F9 Waitlist and promotion on released inventory                                | R97, R116–R123       | 18             | not yet             |
-| F10 Check-in and attendee list                                                 | R124–R128            | 15             | not yet             |
-| F11 Webhooks                                                                   | R140–R153            | 25             | not yet             |
-| F12 Event cancellation cascade                                                 | R69–R73              | 5              | not yet             |
-| F13 Attendee CSV import and export                                             | R129–R135            | 14             | not yet             |
-| F14 Event cover images                                                         | R136–R139            | 8              | not yet             |
-| F15 Non-functional                                                             | R154–R156, R158      | 8              | not yet             |
-| F16 Permission matrix across org routes (slice after F4-F13)                   | R18–R27              | 29             | not yet             |
-| F17 Teams and team membership (delta-1)                                        | R159–R171, R187      | 19             | passing (`3243d4f`) |
-| F18 Team-scoped event access and event team_id (delta-1)                       | R172–R182            | 11             | passing (`415e30d`) |
-| F19 Team lead powers                                                           | R183–R186            | 5              | not yet             |
-| F20 Fees, tax and price breakdown; refund, cancel and ledger amounts (delta-2) | R203–R216            | 8              | not yet             |
-| F21 Promo codes                                                                | R188–R202, R244–R245 | 13             | not yet             |
-| F22 Reserved seats                                                             | R217–R230            | 10             | not yet             |
-| F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243            | 12             | not yet             |
+| Feature                                                                        | R-ids                      | Contract tests | Status              |
+| ------------------------------------------------------------------------------ | -------------------------- | -------------- | ------------------- |
+| F1 Runtime contract                                                            | R1–R16, R157               | 34             | not yet             |
+| F2 Register, log in, log out, tokens, login rate limit                         | R29–R38                    | 17             | passing (`d5cd312`) |
+| F3 Orgs, members and roles                                                     | R17, R39–R47               | 20             | passing (`45f14a8`) |
+| F4 Events                                                                      | R28, R48–R62               | 30             | passing (`19a8f50`) |
+| F5 Ticket types and remaining inventory                                        | R63–R68                    | 16             | passing (`19a8f50`) |
+| F6 Orders                                                                      | R74–R87, R98–R103          | 33             | passing (`54ace64`) |
+| F7 Mock payments, expiry and order cancellation                                | R88–R96                    | 15             | passing (`54ace64`) |
+| F8 Refunds and ledger                                                          | R104–R115                  | 25             | passing (`aecebc0`) |
+| F9 Waitlist and promotion on released inventory                                | R97, R116–R123             | 18             | not yet             |
+| F10 Check-in and attendee list                                                 | R124–R128                  | 15             | not yet             |
+| F11 Webhooks                                                                   | R140–R153                  | 25             | not yet             |
+| F12 Event cancellation cascade                                                 | R69–R73                    | 5              | not yet             |
+| F13 Attendee CSV import and export                                             | R129–R135                  | 14             | not yet             |
+| F14 Event cover images                                                         | R136–R139                  | 8              | not yet             |
+| F15 Non-functional                                                             | R154–R156, R158            | 8              | not yet             |
+| F16 Permission matrix across org routes (slice after F4-F13)                   | R18–R27                    | 29             | not yet             |
+| F17 Teams and team membership (delta-1)                                        | R159–R171, R187            | 19             | passing (`3243d4f`) |
+| F18 Team-scoped event access and event team_id (delta-1)                       | R172–R182                  | 11             | passing (`415e30d`) |
+| F19 Team lead powers                                                           | R183–R186                  | 5              | not yet             |
+| F20 Fees, tax and price breakdown; refund, cancel and ledger amounts (delta-2) | R203–R205, R207–R216       | 7              | not yet             |
+| F21 Promo codes                                                                | R188–R202, R206, R244–R245 | 14             | not yet             |
+| F22 Reserved seats                                                             | R217–R230                  | 10             | not yet             |
+| F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | not yet             |
 
 Passing: 9 of 23 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.

@@ -941,7 +941,6 @@
       "R203",
       "R204",
       "R205",
-      "R206",
       "R207",
       "R208",
       "R209",
@@ -960,8 +959,7 @@
       "commerce.test.ts > R208: a price-0 ticket with a fee is not free: the order is pending",
       "commerce.test.ts > R209: changing price, fee or tax rate doesn't change an existing order",
       "commerce.test.ts > R212 R214 R215 R216: a refund returns price_paid + tax, never the fee; the ledger summary adds fees and tax",
-      "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket",
-      "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
+      "commerce.test.ts > R213 R70: cancelling an event refunds price_paid + fee + tax per ticket"
     ],
     "passes": false,
     "evidence": null
@@ -985,6 +983,7 @@
       "R200",
       "R201",
       "R202",
+      "R206",
       "R244",
       "R245"
     ],
@@ -1001,7 +1000,8 @@
       "commerce.test.ts > R201: the code is part of the idempotency body; a replay doesn't redeem again",
       "commerce.test.ts > R244: staff in teams get 404 on promo routes of events they don't cover",
       "commerce.test.ts > R224 R245: if any seat is taken, the order gets 409 seat_unavailable and holds nothing",
-      "commerce.test.ts > R236 R245: the fourth transfer returns 409 transfer_limit_reached"
+      "commerce.test.ts > R236 R245: the fourth transfer returns 409 transfer_limit_reached",
+      "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
     ],
     "passes": false,
     "evidence": null

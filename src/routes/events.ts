@@ -165,8 +165,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       const body = parseBody(createEventBody, req.body);
       const t = resolveEventTimes(body.timezone, body.starts_at_local, body.ends_at_local);
       const { rows } = await tx.query<EventRow>(
-        `INSERT INTO events AS e (org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, team_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `INSERT INTO events AS e (org_id, title, description, timezone, starts_at_local, ends_at_local, starts_at, ends_at, team_id, tax_rate_bps)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING ${EVENT_COLUMNS}`,
         [
           orgId,
@@ -178,6 +178,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
           t.starts_at,
           t.ends_at,
           teamRef ?? null,
+          body.tax_rate_bps ?? 0,
         ],
       );
       return rows[0]!;
@@ -240,7 +241,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
       const { rows } = await tx.query<EventRow>(
         `UPDATE events AS e SET title = $2, description = $3, timezone = $4,
                 starts_at_local = $5, ends_at_local = $6, starts_at = $7, ends_at = $8,
-                team_id = $9
+                team_id = $9, tax_rate_bps = $10
           WHERE e.id = $1
           RETURNING ${EVENT_COLUMNS}`,
         [
@@ -253,6 +254,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
           t.starts_at,
           t.ends_at,
           moving ? teamRef : event.team_id,
+          body.tax_rate_bps ?? event.tax_rate_bps,
         ],
       );
       return { event: eventView(rows[0]!) };
@@ -313,8 +315,8 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         checkSalesWindow(salesStart, salesEnd);
         assertNotCancelled(event);
         const { rows } = await tx.query<TicketTypeRow>(
-          `INSERT INTO ticket_types AS t (event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO ticket_types AS t (event_id, name, price_cents, quantity, max_per_order, sales_start, sales_end, fee_cents)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING ${TICKET_TYPE_COLUMNS}`,
           [
             event.id,
@@ -324,6 +326,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
             body.max_per_order ?? 10,
             salesStart,
             salesEnd,
+            body.fee_cents ?? 0,
           ],
         );
         return rows[0]!;
@@ -369,7 +372,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
         }
         const { rows } = await tx.query<TicketTypeRow>(
           `UPDATE ticket_types AS t SET name = $2, price_cents = $3, quantity = $4,
-                  max_per_order = $5, sales_start = $6, sales_end = $7
+                  max_per_order = $5, sales_start = $6, sales_end = $7, fee_cents = $8
             WHERE t.id = $1
             RETURNING ${TICKET_TYPE_COLUMNS}`,
           [
@@ -380,6 +383,7 @@ export async function eventRoutes(app: FastifyInstance): Promise<void> {
             body.max_per_order ?? tt.max_per_order,
             salesStart,
             salesEnd,
+            body.fee_cents ?? tt.fee_cents,
           ],
         );
         return { ticket_type: ticketTypeView(rows[0]!) };
