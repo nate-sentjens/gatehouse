@@ -2,7 +2,11 @@ import { z } from "zod";
 
 /** Shared field rules (SPEC.md §2.5 and the §4 decisions table). */
 
-export const id = z.string().min(1).max(64);
+/** IDs are UUIDs (D4). */
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An id in a JSON body: anything but a UUID is 400 `validation_error`. */
+export const id = z.string().regex(UUID_RE, "must be a UUID");
 
 /** Minimal email check: one `@`, non-empty parts, no whitespace, <= 254 chars. */
 export const email = z

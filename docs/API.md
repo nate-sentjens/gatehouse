@@ -11,52 +11,52 @@ may also include `details: [{path, message}]`. List routes take `?limit=`
 The **Status** column tracks the build. `501` means a stub that returns
 501 `not_implemented`. The contract for each route is in `SPEC.md` §2.1.
 
-| Method | Path                                                     | Auth                | Status                       |
-| ------ | -------------------------------------------------------- | ------------------- | ---------------------------- |
-| GET    | `/api/health`                                            | none                | built: `200 {"status":"ok"}` |
-| POST   | `/api/auth/register`                                     | none                | built: `201 {user, token}`   |
-| POST   | `/api/auth/login`                                        | none                | built: `200 {user, token}`   |
-| POST   | `/api/auth/logout`                                       | bearer              | built: `204`                 |
-| GET    | `/api/me`                                                | bearer              | built: `200 {user}`          |
-| POST   | `/api/orgs`                                              | bearer              | 501                          |
-| GET    | `/api/orgs`                                              | bearer              | 501                          |
-| GET    | `/api/orgs/{orgId}`                                      | member              | 501                          |
-| GET    | `/api/orgs/{orgId}/members`                              | member              | 501                          |
-| POST   | `/api/orgs/{orgId}/members`                              | owner               | 501                          |
-| PATCH  | `/api/orgs/{orgId}/members/{userId}`                     | owner               | 501                          |
-| DELETE | `/api/orgs/{orgId}/members/{userId}`                     | owner               | 501                          |
-| POST   | `/api/orgs/{orgId}/events`                               | owner, staff        | 501                          |
-| GET    | `/api/orgs/{orgId}/events`                               | member              | 501                          |
-| GET    | `/api/orgs/{orgId}/events/{eventId}`                     | member              | 501                          |
-| PATCH  | `/api/orgs/{orgId}/events/{eventId}`                     | owner, staff        | 501                          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/publish`             | owner, staff        | 501                          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/cancel`              | owner               | 501                          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/ticket-types`        | owner, staff        | 501                          |
-| PATCH  | `/api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}` | owner, staff        | 501                          |
-| GET    | `/api/events`                                            | none                | 501                          |
-| GET    | `/api/events/{eventId}`                                  | none                | 501                          |
-| POST   | `/api/events/{eventId}/orders`                           | bearer              | 501                          |
-| POST   | `/api/orders/{orderId}/pay`                              | buyer               | 501                          |
-| POST   | `/api/orders/{orderId}/cancel`                           | buyer               | 501                          |
-| GET    | `/api/orders/{orderId}`                                  | buyer, owner, staff | 501                          |
-| GET    | `/api/me/orders`                                         | bearer              | 501                          |
-| GET    | `/api/me/tickets`                                        | bearer              | 501                          |
-| GET    | `/api/orgs/{orgId}/orders`                               | owner, staff        | 501                          |
-| POST   | `/api/orgs/{orgId}/orders/{orderId}/refunds`             | owner               | 501                          |
-| GET    | `/api/orgs/{orgId}/ledger`                               | owner               | 501                          |
-| POST   | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                          |
-| DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                          |
-| GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | 501                          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/check-in`            | owner, staff        | 501                          |
-| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | 501                          |
-| POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                          |
-| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                          |
-| PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | 501                          |
-| GET    | `/api/events/{eventId}/cover`                            | none                | 501                          |
-| POST   | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                          |
-| GET    | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                          |
-| DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner               | 501                          |
-| GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner               | 501                          |
+| Method | Path                                                     | Auth                | Status                            |
+| ------ | -------------------------------------------------------- | ------------------- | --------------------------------- |
+| GET    | `/api/health`                                            | none                | built: `200 {"status":"ok"}`      |
+| POST   | `/api/auth/register`                                     | none                | built: `201 {user, token}`        |
+| POST   | `/api/auth/login`                                        | none                | built: `200 {user, token}`        |
+| POST   | `/api/auth/logout`                                       | bearer              | built: `204`                      |
+| GET    | `/api/me`                                                | bearer              | built: `200 {user}`               |
+| POST   | `/api/orgs`                                              | bearer              | built: `201 {org}`                |
+| GET    | `/api/orgs`                                              | bearer              | built: `200 {items, next_cursor}` |
+| GET    | `/api/orgs/{orgId}`                                      | member              | built: `200 {org}`                |
+| GET    | `/api/orgs/{orgId}/members`                              | member              | built: `200 {items, next_cursor}` |
+| POST   | `/api/orgs/{orgId}/members`                              | owner               | built: `201 {user, role}`         |
+| PATCH  | `/api/orgs/{orgId}/members/{userId}`                     | owner               | built: `200 {user, role}`         |
+| DELETE | `/api/orgs/{orgId}/members/{userId}`                     | owner               | built: `204`                      |
+| POST   | `/api/orgs/{orgId}/events`                               | owner, staff        | 501                               |
+| GET    | `/api/orgs/{orgId}/events`                               | member              | 501                               |
+| GET    | `/api/orgs/{orgId}/events/{eventId}`                     | member              | 501                               |
+| PATCH  | `/api/orgs/{orgId}/events/{eventId}`                     | owner, staff        | 501                               |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/publish`             | owner, staff        | 501                               |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/cancel`              | owner               | 501                               |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/ticket-types`        | owner, staff        | 501                               |
+| PATCH  | `/api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}` | owner, staff        | 501                               |
+| GET    | `/api/events`                                            | none                | 501                               |
+| GET    | `/api/events/{eventId}`                                  | none                | 501                               |
+| POST   | `/api/events/{eventId}/orders`                           | bearer              | 501                               |
+| POST   | `/api/orders/{orderId}/pay`                              | buyer               | 501                               |
+| POST   | `/api/orders/{orderId}/cancel`                           | buyer               | 501                               |
+| GET    | `/api/orders/{orderId}`                                  | buyer, owner, staff | 501                               |
+| GET    | `/api/me/orders`                                         | bearer              | 501                               |
+| GET    | `/api/me/tickets`                                        | bearer              | 501                               |
+| GET    | `/api/orgs/{orgId}/orders`                               | owner, staff        | 501                               |
+| POST   | `/api/orgs/{orgId}/orders/{orderId}/refunds`             | owner               | 501                               |
+| GET    | `/api/orgs/{orgId}/ledger`                               | owner               | 501                               |
+| POST   | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                               |
+| DELETE | `/api/events/{eventId}/ticket-types/{ttId}/waitlist`     | bearer              | 501                               |
+| GET    | `/api/events/{eventId}/ticket-types/{ttId}/waitlist/me`  | bearer              | 501                               |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/check-in`            | owner, staff        | 501                               |
+| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees`           | owner, staff        | 501                               |
+| POST   | `/api/orgs/{orgId}/events/{eventId}/attendees/import`    | owner, staff        | 501                               |
+| GET    | `/api/orgs/{orgId}/events/{eventId}/attendees.csv`       | owner, staff        | 501                               |
+| PUT    | `/api/orgs/{orgId}/events/{eventId}/cover`               | owner, staff        | 501                               |
+| GET    | `/api/events/{eventId}/cover`                            | none                | 501                               |
+| POST   | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                               |
+| GET    | `/api/orgs/{orgId}/webhooks`                             | owner               | 501                               |
+| DELETE | `/api/orgs/{orgId}/webhooks/{webhookId}`                 | owner               | 501                               |
+| GET    | `/api/orgs/{orgId}/webhooks/{webhookId}/deliveries`      | owner               | 501                               |
 
 ## Auth (F2: R29–R38)
 
@@ -70,3 +70,16 @@ The **Status** column tracks the build. `501` means a stub that returns
 - `GET /api/me` → `200 {user}`.
 
 Tokens are 256-bit random base64url strings. The server stores only their SHA-256 hash, and they expire after 24 hours. A missing, malformed, unknown, expired or revoked token → 401 `unauthenticated`.
+
+## Orgs and members (F3: R17, R39–R47)
+
+`org` is `{id, name, slug, created_at}`. A member has exactly one role, `owner` or `staff`. Any path id that is not a UUID returns 404 `not_found` on every route, and a non-UUID id in a JSON body returns 400 `validation_error` (D19). Any route under `/api/orgs/{orgId}` returns 404 `not_found` to a caller who is not a member, for an unknown org, and for an id that is not a UUID, so an org's existence never leaks (R12, R27). On owner-only routes a staff member gets 403 `forbidden`.
+
+- `POST /api/orgs` `{name, slug}` → `201 {org}`. The caller becomes its owner. `name` must be 1–200 characters after trimming. `slug` must match `^[a-z0-9-]{3,40}$`. A slug already in use → 409 `slug_taken` (the unique constraint settles concurrent creates).
+- `GET /api/orgs` → `200 {items, next_cursor}`: the caller's orgs, oldest org first, each with the caller's `role`.
+- `GET /api/orgs/{orgId}` (member) → `200 {org}`.
+- `GET /api/orgs/{orgId}/members` (member) → `200 {items: [{user, role}], next_cursor}`, oldest membership first.
+- `POST /api/orgs/{orgId}/members` (owner) `{email, role}` → `201 {user, role}`. The email is matched case-insensitively. No user with that email → 404 `not_found`. Already a member, whatever the role → 409 `already_member`.
+- `PATCH /api/orgs/{orgId}/members/{userId}` (owner) `{role}` → `200 {user, role}`. The target not being a member → 404, checked before the caller's role (403) and the body (400) (R13). Setting the role it already has → 200, unchanged.
+- `DELETE /api/orgs/{orgId}/members/{userId}` (owner) → `204`. The target not being a member → 404.
+- Demoting or removing the org's only owner, including yourself → 409 `last_owner`. Owners may demote or remove themselves while another owner remains. All membership changes lock the org row, so two owners demoting or removing each other at once leave exactly one owner. The loser gets 409 `last_owner`, or 403 `forbidden` if it was demoted first.

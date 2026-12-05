@@ -429,8 +429,13 @@ All error rows also imply: 401 `unauthenticated` for missing/invalid/expired/log
 | Delivery ordering | Not guaranteed across events | Async retries |
 | Members list ordering | By membership creation | Oldest first |
 | Owner removing/demoting self | Allowed unless last owner | Spec only guards last owner |
+| `GET /api/orgs` ordering | By org creation (oldest org first), not by when the caller joined | "oldest first" for orgs (D18) |
+| Member PATCH/DELETE precedence | 404 caller not a member → 404 target not a member → 403 caller not owner → 400 body → 409 `last_owner` | R13 order; target lookup needs no body (D18) |
+| Add member precedence | 404/403 for the caller → 400 body → 404 unknown email → 409 `already_member` | The email lookup needs a valid body (D18) |
+| Two owners demoting each other at once | Serialised on the org row; the loser gets 409 `last_owner`, or 403 if it was demoted first | Contract test accepts either (D18) |
 | PATCH member to same role | 200, unchanged | Idempotent |
 | Rate limits elsewhere | Only login is rate-limited | Spec only defines login |
+| Malformed id (not a UUID) | In a path: 404 `not_found`; in a JSON body: 400 `validation_error`; stray DB value/constraint errors map to 400/409, never 500 | R12, R157 (D19) |
 
 ---
 

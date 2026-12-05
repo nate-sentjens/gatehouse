@@ -2,6 +2,7 @@ import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import type { AppContext } from "./context.js";
 import { registerAuth } from "./http/auth.js";
+import { registerIdParamGuard } from "./http/params.js";
 import { errors, toErrorResponse } from "./http/errors.js";
 import { UNPARSEABLE_BODY } from "./http/validation.js";
 import { apiRoutes } from "./routes/index.js";
@@ -57,6 +58,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
   });
 
   registerAuth(app);
+  registerIdParamGuard(app);
 
   app.setErrorHandler((err, req, reply) => {
     const { status, body } = toErrorResponse(err);

@@ -18,7 +18,7 @@ dispatcher (F11).
 | `src/http/pagination.ts` | `limit`/`cursor` parsing; HMAC-signed, list-scoped cursors; `toPage`                                                                         |
 | `src/schemas/`           | One strict schema per request body                                                                                                           |
 | `src/routes/`            | One module per feature area (auth, orgs, events, orders, refunds, waitlist, attendees, covers, webhooks)                                     |
-| `src/lib/`               | Pure helpers: tokens, argon2id password hashing, the `user` serializer, time formatting                                                      |
+| `src/lib/`               | Helpers: tokens, argon2id password hashing, `user`/`org` serializers, time formatting, org authz (`requireMember`, `requireOwner`)           |
 | `src/db/`                | `pg` pool, `withTx` (retries serialization failures and deadlocks), migration runner                                                         |
 | `migrations/`            | Plain SQL, applied in name order, one transaction per file                                                                                   |
 
@@ -34,7 +34,8 @@ that order:
    doesn't accept, becomes a sentinel value. A body over 1 MB is rejected with
    413 at this stage.
 3. **Handler.** It loads the resource and checks tenancy, which gives 404 to
-   non-members and for missing resources. Then it checks the caller's role
+   non-members and for missing resources (`requireMember` / `requireOwner` in
+   `src/lib/orgs.ts` for org routes). Then it checks the caller's role
    (403), then validates the body with `parseBody` (400), then runs the
    business rules (409).
 4. **Error handler.** Every throw goes through `toErrorResponse`. Unknown
@@ -85,8 +86,14 @@ The DB enforces invariants wherever a constraint can express them (SPEC.md §3):
 - **Login lockout (R37).** A per-email `pg_advisory_xact_lock` serialises the
   count-and-record step in `login_failures`, after the password check. Concurrent bad logins can't all
   get under the limit, and the slow hash runs before the lock is taken.
-- **Last owner (R47).** Membership changes lock the org row (`FOR UPDATE`)
-  before counting owners.
+- **Last owner (R47).** Adding, changing or removing a member locks the org
+  row (`FOR UPDATE`), then re-reads the caller's role and counts owners under
+  that lock. Two owners demoting each other therefore run one after the other,
+  and the second sees the first one's change (D18).
+- **One org per slug, one membership per user (R40, R44).** The unique `slug`
+  constraint and the `(org_id, user_id)` primary key settle races. A
+  `23505` error becomes 409 `slug_taken`, and `ON CONFLICT DO NOTHING` gives
+  409 `already_member`.
 - **State transitions.** Changes such as pending → paid, valid → checked_in and
   valid → void use conditional `UPDATE ... WHERE status = ...` and check the
   number of rows affected.

@@ -29,6 +29,9 @@ services:
       WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
     ports:
       - "8080:8080"
+    # Lets the app reach services on the host (e.g. webhook receivers in tests).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

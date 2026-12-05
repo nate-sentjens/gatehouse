@@ -93,6 +93,59 @@ export function zodIssues(err: ZodError): FieldIssue[] {
   }));
 }
 
+/**
+ * Postgres errors (node-postgres `DatabaseError`): a five-character SQLSTATE in
+ * `code`, plus `severity`. Duck-typed so this module doesn't depend on `pg`.
+ */
+interface PgError {
+  code: string;
+  severity: string;
+  constraint?: unknown;
+}
+
+function isPgError(err: unknown): err is PgError {
+  const e = err as { code?: unknown; severity?: unknown } | null;
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    typeof e.code === "string" &&
+    /^[0-9A-Z]{5}$/.test(e.code) &&
+    typeof e.severity === "string"
+  );
+}
+
+/** Known constraints and the spec's 409 code each one means (D19). */
+const CONSTRAINT_CONFLICTS: Record<string, ConflictCode> = {
+  users_email_lower_key: "email_taken",
+  orgs_slug_key: "slug_taken",
+  memberships_pkey: "already_member",
+  ticket_types_no_oversell: "sold_out",
+  idempotency_keys_pkey: "idempotency_conflict",
+  refund_tickets_ticket_id_key: "already_refunded",
+  ledger_one_payment_per_order: "invalid_order_state",
+  waitlist_entries_pkey: "already_on_waitlist",
+};
+
+/** Constraint-violation SQLSTATEs: unique, foreign key, check, exclusion. */
+const CONSTRAINT_STATES = new Set(["23505", "23503", "23514", "23P01"]);
+
+/**
+ * Backstop for database errors a handler didn't translate (D19). Invalid
+ * values (class 22: bad uuid/number/date text, string too long, out of range)
+ * are 400 `validation_error`. Constraint violations are 409, with the code of
+ * the named constraint, else `invalid_order_state` ("conflicts with the
+ * current state"). Anything else stays a 500. No SQL detail is returned.
+ */
+export function pgErrorToAppError(err: PgError): AppError | null {
+  if (err.code.startsWith("22")) return errors.validation("Invalid value");
+  if (CONSTRAINT_STATES.has(err.code)) {
+    const name = typeof err.constraint === "string" ? err.constraint : "";
+    const code = CONSTRAINT_CONFLICTS[name] ?? "invalid_order_state";
+    return errors.conflict(code, "The request conflicts with the current state");
+  }
+  return null;
+}
+
 /** Fastify/framework errors carry `code` (FST_*) and `statusCode`. */
 interface FrameworkError {
   code?: unknown;
@@ -111,6 +164,15 @@ export function toErrorResponse(err: unknown): { status: number; body: ErrorBody
   }
   if (err instanceof ZodError) {
     return toErrorResponse(errors.validation("Invalid input", zodIssues(err)));
+  }
+
+  if (isPgError(err)) {
+    const mapped = pgErrorToAppError(err);
+    if (mapped) return toErrorResponse(mapped);
+    return {
+      status: 500,
+      body: { error: { code: "internal_error", message: "Internal server error" } },
+    };
   }
 
   const fw = (err ?? {}) as FrameworkError;
