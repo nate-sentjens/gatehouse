@@ -1,0 +1,5208 @@
+# Gatehouse API, OpenAPI 3.1. Draft generated from src/ and SPEC.md.
+openapi: 3.1.0
+info:
+  title: Gatehouse API
+  version: 0.1.0
+  summary: Multi-tenant event ticketing API.
+  description: |-
+    Every route is under `/api`. Requests and responses are JSON unless a route says otherwise. Money is integer cents; timestamps are UTC ISO 8601 with `Z`; ids are opaque UUIDs.
+
+    **Errors.** Every non-2xx body is `{"error": {"code", "message"}}` (plus `details` on some 400s). When several problems apply, the first in this order wins: 401, 404, 403, 400, 409 (413 before body checks; 402 last). Cross-tenant access is always 404. A non-UUID path id is 404. Unknown routes and methods are 404. Unknown JSON fields, bad JSON and non-JSON bodies are 400. Overload is 503 `service_unavailable` with `Retry-After`.
+
+    **Teams (delta-1).** Org owners and staff in no team see every event; staff in at least one team see only events they cover; hidden events are 404 on every route that takes an event or something inside it.
+
+    **Build status.** `x-implementation-status` on each operation is `implemented`, `stub` (registered, answers 501), `cut` (registered, answers 501, will not be built) or `not-registered` (documented from SPEC.md; the router answers 404). `x-planned-error-codes` on a response lists SPEC codes not yet in `src/http/errors.ts`.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+- url: http://localhost:8080
+  description: Local `docker compose up`.
+security:
+- bearerAuth: []
+tags:
+- name: Health
+  description: Readiness.
+- name: Auth
+  description: Registration, login, tokens.
+- name: Orgs
+  description: Organizations.
+- name: Members
+  description: Org membership and roles.
+- name: Teams
+  description: Delta-1 team hierarchy and team membership.
+- name: Events
+  description: Organizer event and ticket type management.
+- name: Public events
+  description: Published events, no auth.
+- name: Orders
+  description: Buying, paying, cancelling and viewing orders and tickets.
+- name: Refunds
+  description: Refunds and the ledger.
+- name: Waitlist
+  description: Sold-out waitlists.
+- name: Attendees
+  description: Check-in, attendee list, CSV import and export.
+- name: Covers
+  description: Event cover images.
+- name: Webhooks
+  description: Webhook registration and delivery log.
+- name: Promo codes
+  description: Delta-2 promo codes (not yet built).
+- name: Seats
+  description: Delta-2 reserved seating (not yet built).
+- name: Tickets
+  description: Delta-2 ticket transfers (not yet built).
+- name: Webhook deliveries
+  description: Payloads Gatehouse POSTs to subscribers.
+x-error-codes:
+- validation_error
+- invalid_local_time
+- invalid_card
+- max_per_order_exceeded
+- unsupported_media_type
+- team_too_deep
+- team_cycle
+- invalid_promo_code
+- unauthenticated
+- payment_declined
+- forbidden
+- not_found
+- email_taken
+- slug_taken
+- already_member
+- last_owner
+- no_ticket_types
+- event_cancelled
+- quantity_below_sold
+- sold_out
+- sales_closed
+- idempotency_conflict
+- invalid_order_state
+- already_refunded
+- ticket_checked_in
+- not_sold_out
+- already_on_waitlist
+- already_checked_in
+- ticket_void
+- team_not_empty
+- promo_code_taken
+- promo_code_exhausted
+- promo_code_already_used
+- max_redemptions_below_used
+- payload_too_large
+- rate_limited
+- internal_error
+- not_implemented
+- service_unavailable
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      tags:
+      - Health
+      summary: Health check
+      description: |-
+        Public. 200 once the app and its database are ready.
+
+        Spec: R2.
+      security: []
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                required:
+                - status
+        '503':
+          description: 'Database unavailable. Note: this route answers with code `internal_error`. Codes: `internal_error`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - internal_error
+      x-implementation-status: implemented
+  /api/auth/register:
+    post:
+      operationId: register
+      tags:
+      - Auth
+      summary: Register a user
+      description: |-
+        Public. Creates a user and returns a 24-hour bearer token. Emails are unique ignoring case.
+
+        Spec: R29, R33, R34.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                  pattern: ^[^\s@]+@[^\s@]+$
+                  description: 'Email address: one `@`, non-empty parts, no whitespace, at most 254 characters. Compared case-insensitively.'
+                password:
+                  type: string
+                  minLength: 10
+                  maxLength: 1024
+                  description: 10 to 1,024 characters (code points). Stored only as an argon2 hash.
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+              required:
+              - email
+              - password
+              - name
+              additionalProperties: false
+      responses:
+        '201':
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  token:
+                    type: string
+                required:
+                - user
+                - token
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: 'Email already registered. Codes: `email_taken`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - email_taken
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/auth/login:
+    post:
+      operationId: login
+      tags:
+      - Auth
+      summary: Log in
+      description: |-
+        Public. Returns a new 24-hour bearer token. Unknown email and wrong password give the same 401 message. While an email has 10 failures in the last 60 s, every attempt (right password included) is 429.
+
+        Spec: R30, R35, R37.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                password:
+                  type: string
+                  maxLength: 4096
+              required:
+              - email
+              - password
+              additionalProperties: false
+      responses:
+        '200':
+          description: Logged in.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  token:
+                    type: string
+                required:
+                - user
+                - token
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: 'Wrong email or password. Codes: `unauthenticated`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - unauthenticated
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'Too many failed logins for this email. Codes: `rate_limited`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - rate_limited
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/auth/logout:
+    post:
+      operationId: logout
+      tags:
+      - Auth
+      summary: Log out
+      description: |-
+        Any authenticated user. Revokes only the presented token; it is then rejected with 401.
+
+        Spec: R31.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Logged out; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/me:
+    get:
+      operationId: getMe
+      tags:
+      - Auth
+      summary: Current user
+      description: |-
+        Any authenticated user.
+
+        Spec: R32.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                required:
+                - user
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs:
+    post:
+      operationId: createOrg
+      tags:
+      - Orgs
+      summary: Create an organization
+      description: |-
+        Any authenticated user; the creator becomes its owner.
+
+        Spec: R39, R40.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+                slug:
+                  type: string
+                  pattern: ^[a-z0-9-]{3,40}$
+                  description: Lowercase letters, digits, hyphens; 3 to 40; unique.
+              required:
+              - name
+              - slug
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org:
+                    $ref: '#/components/schemas/Org'
+                required:
+                - org
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          description: 'Slug already in use. Codes: `slug_taken`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - slug_taken
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    get:
+      operationId: listOrgs
+      tags:
+      - Orgs
+      summary: List my organizations
+      description: |-
+        Any authenticated user: the orgs they belong to, oldest org first, each with the caller's role.
+
+        Spec: R41.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of orgs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/OrgWithRole'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    get:
+      operationId: getOrg
+      tags:
+      - Orgs
+      summary: Get an organization
+      description: |-
+        Any member (owner or staff). Non-members get 404.
+
+        Spec: R42.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The org.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org:
+                    $ref: '#/components/schemas/Org'
+                required:
+                - org
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/members:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    get:
+      operationId: listMembers
+      tags:
+      - Members
+      summary: List members
+      description: |-
+        Any member. Oldest membership first.
+
+        Spec: R43.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of members.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    post:
+      operationId: addMember
+      tags:
+      - Members
+      summary: Add a member
+      description: |-
+        Owner only (staff 403). Adds an existing user by email. Order: 404/403 for the caller, 400 body, 404 unknown email, 409.
+
+        Spec: R23, R44.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                  pattern: ^[^\s@]+@[^\s@]+$
+                  description: 'Email address: one `@`, non-empty parts, no whitespace, at most 254 characters. Compared case-insensitively.'
+                role:
+                  $ref: '#/components/schemas/Role'
+              required:
+              - email
+              - role
+              additionalProperties: false
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member of the org, or no user with that email. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Already a member, whatever the role. Codes: `already_member`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - already_member
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/members/{userId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/userId'
+    patch:
+      operationId: updateMember
+      tags:
+      - Members
+      summary: Change a member's role
+      description: |-
+        Owner only (staff 403). The org must keep at least one owner, also when two owners demote each other at once.
+
+        Spec: R23, R45, R47.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  $ref: '#/components/schemas/Role'
+              required:
+              - role
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated (unchanged if the role is the same).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Caller or target is not a member. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Would leave the org with no owner. Codes: `last_owner`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - last_owner
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    delete:
+      operationId: removeMember
+      tags:
+      - Members
+      summary: Remove a member
+      description: |-
+        Owner only (staff 403). Also removes the user from all the org's teams.
+
+        Spec: R23, R46, R47, R171.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Removed; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Caller or target is not a member. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Would leave the org with no owner. Codes: `last_owner`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - last_owner
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/teams:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    post:
+      operationId: createTeam
+      tags:
+      - Teams
+      summary: Create a team
+      description: |-
+        Root teams: org owners only. Child teams: owners, or the lead of the parent team or any of its ancestors; anyone else in the org 403. Order: 404 caller, 400 malformed parent, 404 parent not a team of the org, 403, 400 body, 400 `team_too_deep`.
+
+        Spec: R159, R163, R165.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming; not unique.
+                parent_team_id:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+                  description: Parent team of this org; null or omitted for a root team.
+              required:
+              - name
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  team:
+                    $ref: '#/components/schemas/Team'
+                required:
+                - team
+        '400':
+          description: 'Invalid input, or the team would be deeper than 5 levels. Codes: `validation_error`, `team_too_deep`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - team_too_deep
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member, or the parent is not a team of this org. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    get:
+      operationId: listTeams
+      tags:
+      - Teams
+      summary: List teams
+      description: |-
+        Any member sees every team of the org, oldest first (not filtered by coverage).
+
+        Spec: R160.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of teams.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Team'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/teams/{teamId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/teamId'
+    patch:
+      operationId: updateTeam
+      tags:
+      - Teams
+      summary: Rename or move a team
+      description: |-
+        Owner only (staff 403). Send `name`, `parent_team_id`, or both (an empty body is 400). `parent_team_id: null` makes it a root.
+
+        Spec: R161, R163, R164, R165.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming; not unique.
+                parent_team_id:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+                  description: Parent team of this org; null or omitted for a root team.
+              minProperties: 1
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  team:
+                    $ref: '#/components/schemas/Team'
+                required:
+                - team
+        '400':
+          description: 'Invalid input, a cycle, or a team would be deeper than 5 levels. Codes: `validation_error`, `team_cycle`,
+            `team_too_deep`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - team_cycle
+                          - team_too_deep
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member, or team/parent not a team of this org. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    delete:
+      operationId: deleteTeam
+      tags:
+      - Teams
+      summary: Delete a team
+      description: |-
+        Owner only (staff 403). Removes its memberships. A team with child teams or events (any status) is 409.
+
+        Spec: R162.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The team has child teams or events. Codes: `team_not_empty`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - team_not_empty
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/teams/{teamId}/members:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/teamId'
+    get:
+      operationId: listTeamMembers
+      tags:
+      - Teams
+      summary: List team members
+      description: |-
+        Any org member. Oldest membership first.
+
+        Spec: R166.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of team members.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/TeamMember'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    post:
+      operationId: addTeamMember
+      tags:
+      - Teams
+      summary: Add a team member
+      description: |-
+        Org owners anywhere; a lead of the team or an ancestor within their subtree. A lead may only add users already in a team of that subtree, and only an owner adds a user to their first team (else 403). The user must be an org member (else 404).
+
+        Spec: R167, R168, R169.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                  description: Opaque id (a UUID).
+                role:
+                  $ref: '#/components/schemas/TeamRole'
+              required:
+              - user_id
+              - role
+              additionalProperties: false
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMembership'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member, unknown team, or the user is not an org member. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Already in this team, whatever the role. Codes: `already_member`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - already_member
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/teams/{teamId}/members/{userId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/teamId'
+    - $ref: '#/components/parameters/userId'
+    delete:
+      operationId: removeTeamMember
+      tags:
+      - Teams
+      summary: Remove a team member
+      description: |-
+        Org owners; a lead of the team or an ancestor. Only an owner removes a user from their last team (leads removing themselves included); else 403.
+
+        Spec: R168, R170.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Removed; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Unknown team, or the user is not in it. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    post:
+      operationId: createEvent
+      tags:
+      - Events
+      summary: Create an event
+      description: |-
+        Owner or staff. Created as `draft`. Staff in teams may set `team_id` only to null or a team whose events they would cover (else 403); staff in no team may set any team of the org. Order: 404, 404 team, 403, 400.
+
+        Spec: R19, R48, R55, R56, R57, R58, R59, R60, R179, R180, R181, R204.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+                description:
+                  type: string
+                  maxLength: 10000
+                  description: Up to 10,000 characters; default empty.
+                timezone:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: IANA zone name; unknown zones and offsets are 400.
+                starts_at_local:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$
+                  description: Wall-clock time with no offset, `YYYY-MM-DDTHH:MM` (seconds optional). A time skipped by a
+                    DST change is 400 `invalid_local_time`; an ambiguous one resolves to the earlier occurrence.
+                ends_at_local:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$
+                  description: Wall-clock time with no offset, `YYYY-MM-DDTHH:MM` (seconds optional). A time skipped by a
+                    DST change is 400 `invalid_local_time`; an ambiguous one resolves to the earlier occurrence. Must resolve
+                    after `starts_at_local`.
+                team_id:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+                  description: 'Delta-1: a team of this org (else 404), or null for no team.'
+                tax_rate_bps:
+                  type: integer
+                  minimum: 0
+                  maximum: 2500
+                  description: Basis points (1300 = 13%). Default 0.
+              required:
+              - title
+              - timezone
+              - starts_at_local
+              - ends_at_local
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/Event'
+                required:
+                - event
+        '400':
+          description: 'Invalid input, or a local time skipped by DST. Codes: `validation_error`, `invalid_local_time`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - invalid_local_time
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member, or `team_id` is not a team of this org. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    get:
+      operationId: listOrgEvents
+      tags:
+      - Events
+      summary: List the org's events
+      description: |-
+        Any member; every status, oldest first. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R49, R177.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    get:
+      operationId: getOrgEvent
+      tags:
+      - Events
+      summary: Get an event (organizer view)
+      description: |-
+        Any member; any status. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R50, R176.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The event and its ticket types.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    patch:
+      operationId: updateEvent
+      tags:
+      - Events
+      summary: Update an event
+      description: |-
+        Owner or staff who can see the event. Changes only the fields sent; UTC times are re-derived. Changing `team_id` needs the owner role, or leading both the current and the new team (leads can't move to no team); else 403. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R19, R51, R54, R182, R204.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+                description:
+                  type: string
+                  maxLength: 10000
+                  description: Up to 10,000 characters; default empty.
+                timezone:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: IANA zone name; unknown zones and offsets are 400.
+                starts_at_local:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$
+                  description: Wall-clock time with no offset, `YYYY-MM-DDTHH:MM` (seconds optional). A time skipped by a
+                    DST change is 400 `invalid_local_time`; an ambiguous one resolves to the earlier occurrence.
+                ends_at_local:
+                  type: string
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$
+                  description: Wall-clock time with no offset, `YYYY-MM-DDTHH:MM` (seconds optional). A time skipped by a
+                    DST change is 400 `invalid_local_time`; an ambiguous one resolves to the earlier occurrence. Must resolve
+                    after `starts_at_local`.
+                team_id:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+                  description: 'Delta-1: a team of this org (else 404), or null for no team.'
+                tax_rate_bps:
+                  type: integer
+                  minimum: 0
+                  maximum: 2500
+                  description: Basis points (1300 = 13%). Default 0.
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/Event'
+                required:
+                - event
+        '400':
+          description: 'Invalid input, or a local time skipped by DST. Codes: `validation_error`, `invalid_local_time`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - invalid_local_time
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Not a member, event hidden or unknown, or `team_id` not a team of this org. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'The event is cancelled. Codes: `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/publish:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: publishEvent
+      tags:
+      - Events
+      summary: Publish an event
+      description: |-
+        Owner or staff who can see the event. Needs at least one ticket type. Publishing again is a 200 no-op. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R52, R54.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Published.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/Event'
+                required:
+                - event
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'No ticket types, or the event is cancelled. Codes: `no_ticket_types`, `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - no_ticket_types
+                          - event_cancelled
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: cancelEvent
+      tags:
+      - Events
+      summary: Cancel an event
+      description: |-
+        Owner only (staff who can see it get 403). Permanent. In one transaction: voids every non-void ticket, refunds paid ones (price + fee + tax, ledger entries, `order.refunded`), cancels pending orders, clears waitlists, then fires `event.cancelled`. Drafts and started events can be cancelled. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R20, R53, R54, R69, R70, R71, R72, R73, R213.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    $ref: '#/components/schemas/Event'
+                required:
+                - event
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Already cancelled. Codes: `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/ticket-types:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: createTicketType
+      tags:
+      - Events
+      summary: Add a ticket type
+      description: |-
+        Owner or staff who can see the event. Sales always close when the event starts. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R19, R54, R63, R65, R66, R203, R217, R218, R219.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+                price_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                quantity:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000
+                seats:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items:
+                    type: string
+                    pattern: ^[A-Za-z0-9-]{1,10}$
+                  description: 'Delta-2 seated type: 1 to 5,000 labels, unique ignoring case. Send exactly one of `quantity`
+                    or `seats`. Not yet accepted by this build (F22): until then `quantity` is required and `seats` is 400.'
+                max_per_order:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+                  default: 10
+                sales_start:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: 'UTC timestamp (Z or offset) or null. Omitted: sales open now.'
+                sales_end:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: 'UTC timestamp or null; must be after `sales_start`. Omitted: open until the event starts.'
+                fee_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                  default: 0
+              required:
+              - name
+              - price_cents
+              oneOf:
+              - required:
+                - quantity
+              - required:
+                - seats
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket_type:
+                    $ref: '#/components/schemas/TicketType'
+                required:
+                - ticket_type
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The event is cancelled. Codes: `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/ticket-types/{ttId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    - $ref: '#/components/parameters/ttId'
+    patch:
+      operationId: updateTicketType
+      tags:
+      - Events
+      summary: Update a ticket type
+      description: |-
+        Owner or staff who can see the event. Changes only the fields sent; `null` clears a sales bound. `seats` is never accepted; `quantity` on a seated type is 400 (delta-2). Existing orders keep their price snapshot. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R54, R64, R65, R66, R68, R203, R209, R220.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 1 to 200 characters after trimming.
+                price_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                quantity:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000
+                max_per_order:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000
+                sales_start:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: 'UTC timestamp (Z or offset) or null. Omitted: sales open now.'
+                sales_end:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: 'UTC timestamp or null; must be after `sales_start`. Omitted: open until the event starts.'
+                fee_cents:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket_type:
+                    $ref: '#/components/schemas/TicketType'
+                required:
+                - ticket_type
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The event is cancelled, or `quantity` is below sold plus held. Codes: `event_cancelled`, `quantity_below_sold`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+                          - quantity_below_sold
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events:
+    get:
+      operationId: listPublicEvents
+      tags:
+      - Public events
+      summary: List published events
+      description: |-
+        Public (no auth). Published events only, oldest first, including ones that have started.
+
+        Spec: R61, R178, R210.
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - name: org
+        in: query
+        required: false
+        description: Org slug; limits the list to that org. An unknown slug gives an empty list.
+        schema:
+          type: string
+          maxLength: 64
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events/{eventId}:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    get:
+      operationId: getPublicEvent
+      tags:
+      - Public events
+      summary: Get a published event
+      description: |-
+        Public (no auth). Draft, cancelled and unknown events are 404. Not affected by teams.
+
+        Spec: R62, R178, R210.
+      security: []
+      responses:
+        '200':
+          description: The event and its ticket types.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events/{eventId}/orders:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: createOrder
+      tags:
+      - Orders
+      summary: Create an order
+      description: |-
+        Any authenticated user (buyer), for a published event. All-or-nothing: holds inventory for ORDER_HOLD_SECONDS as a `pending` order with `expires_at`; a 0 total is created `paid` with tickets and no ledger entry. Never oversells. Precedence (D33): 404 → 400 (shape, key, foreign type, seats, `max_per_order_exceeded`, `invalid_promo_code`) → 409 `idempotency_conflict` → `sales_closed` → `promo_code_already_used` → `promo_code_exhausted` → `seat_unavailable` → `sold_out`. A promo redemption counts from creation and is released if the order expires or is cancelled unpaid. Not affected by teams.
+
+        Spec: R74, R75, R76, R77, R78, R79, R80, R81, R82, R83, R84, R85, R86, R87, R196, R197, R198, R201, R205, R223, R224.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    properties:
+                      ticket_type_id:
+                        type: string
+                        format: uuid
+                        description: A ticket type of this event (else 400 `validation_error`).
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 1000000
+                        description: Lines for the same type are added; over `max_per_order` is 400 `max_per_order_exceeded`;
+                          over 1,000 units per order is 400 `validation_error`.
+                      seats:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: string
+                          pattern: ^[A-Za-z0-9-]{1,10}$
+                        description: 'Delta-2: seat labels for a seated type instead of `quantity` (matched ignoring case).
+                          Not yet accepted by this build (F22).'
+                    required:
+                    - ticket_type_id
+                    oneOf:
+                    - required:
+                      - quantity
+                    - required:
+                      - seats
+                    additionalProperties: false
+                promo_code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: 'Delta-2: one promo code per order, matched ignoring case. Part of the idempotency fingerprint.
+                    Unknown, inactive, out-of-window or not applicable to any line: 400 `invalid_promo_code` (one message).'
+              required:
+              - items
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created (or the stored response replayed for the same key and body).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderWithTickets'
+        '400':
+          description: 'Invalid input or Idempotency-Key, a ticket type not of this event, too many per order, or an unusable
+            promo code. Codes: `validation_error`, `max_per_order_exceeded`, `invalid_promo_code`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - max_per_order_exceeded
+                          - invalid_promo_code
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: 'Event unknown, draft or cancelled. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Not enough tickets or seats, sales closed or event started, the key was used with a different body,
+            or the promo code is exhausted or already used by this user. Codes: `sold_out`, `sales_closed`, `idempotency_conflict`,
+            `promo_code_exhausted`, `promo_code_already_used`. SPEC also defines `seat_unavailable` here; those codes are
+            not yet in `src/http/errors.ts`, so this build cannot return them.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - sold_out
+                          - sales_closed
+                          - idempotency_conflict
+                          - promo_code_exhausted
+                          - promo_code_already_used
+          x-planned-error-codes:
+          - seat_unavailable
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orders/{orderId}/pay:
+    parameters:
+    - $ref: '#/components/parameters/orderId'
+    post:
+      operationId: payOrder
+      tags:
+      - Orders
+      summary: Pay for an order
+      description: |-
+        Buyer only. Owners/staff who can see the order's event get 403; anyone else 404. Card `4242424242424242` succeeds; `4000000000000002` is 402 and the order stays pending; any other string is 400 `invalid_card`. Writes one payment ledger entry and issues one ticket per unit.
+
+        Spec: R26, R88, R89, R90, R91, R92, R93, R95.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                card_number:
+                  type: string
+                  description: Never stored or logged; only the last 4 digits are kept.
+              required:
+              - card_number
+              additionalProperties: false
+      responses:
+        '200':
+          description: Paid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderWithTickets'
+        '400':
+          description: 'Invalid input or card number. Codes: `validation_error`, `invalid_card`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - invalid_card
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '402':
+          description: 'Card declined; the order stays pending. Codes: `payment_declined`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - payment_declined
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Not pending, past `expires_at`, or its event was cancelled. Codes: `invalid_order_state`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - invalid_order_state
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orders/{orderId}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/orderId'
+    post:
+      operationId: cancelOrder
+      tags:
+      - Orders
+      summary: Cancel a pending order
+      description: |-
+        Buyer only (owners/staff who can see the event 403; anyone else 404). Releases the hold at once, to the waitlist first.
+
+        Spec: R26, R95, R96, R97.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order:
+                    $ref: '#/components/schemas/Order'
+                required:
+                - order
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Not pending, or past `expires_at`. Codes: `invalid_order_state`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - invalid_order_state
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orders/{orderId}:
+    parameters:
+    - $ref: '#/components/parameters/orderId'
+    get:
+      operationId: getOrder
+      tags:
+      - Orders
+      summary: Get an order
+      description: |-
+        The buyer, or an owner/staff of the event's org who can see the event (team visibility, R176); anyone else 404. The buyer sees every ticket, without `code` for tickets someone else now holds.
+
+        Spec: R25, R98, R241.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The order and its tickets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderWithTickets'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/me/orders:
+    get:
+      operationId: listMyOrders
+      tags:
+      - Orders
+      summary: List my orders
+      description: |-
+        Any authenticated user: their own orders, oldest first.
+
+        Spec: R99.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of orders.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/me/tickets:
+    get:
+      operationId: listMyTickets
+      tags:
+      - Orders
+      summary: List my tickets
+      description: |-
+        Any authenticated user: tickets whose `holder_email` matches theirs (ignoring case), every status, oldest first.
+
+        Spec: R100, R239.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of tickets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/orders:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    get:
+      operationId: listOrgOrders
+      tags:
+      - Orders
+      summary: List the org's orders
+      description: |-
+        Owner or staff; oldest first. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176). Orders of hidden events are left out.
+
+        Spec: R101, R177.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of orders.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/orders/{orderId}/refunds:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/orderId'
+    post:
+      operationId: createRefund
+      tags:
+      - Refunds
+      summary: Refund tickets
+      description: |-
+        Owner, or a team lead for events they lead (delta-1). Staff who can see the event but don't lead it get 403; hidden events 404. Each ticket returns price_paid + tax (fees kept). Refunded tickets become void and their units go to the waitlist first. Order: 404 → 403 → idempotent replay → 400 → 409 `invalid_order_state` → 400 ticket not in order → 409 per-ticket.
+
+        Spec: R22, R104, R105, R106, R107, R108, R109, R110, R111, R183, R212, R214.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ticket_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+                    description: Opaque id (a UUID).
+                  description: Tickets of this order; no duplicates.
+              required:
+              - ticket_ids
+              additionalProperties: false
+      responses:
+        '201':
+          description: Refunded (or the stored response replayed).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund:
+                    $ref: '#/components/schemas/Refund'
+                  order:
+                    $ref: '#/components/schemas/Order'
+                required:
+                - refund
+                - order
+        '400':
+          description: 'Invalid input or Idempotency-Key, or a ticket not in this order. Codes: `validation_error`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Order not paid/partially refunded, a ticket already void or checked in, or key reused with a different
+            body. Codes: `invalid_order_state`, `already_refunded`, `ticket_checked_in`, `idempotency_conflict`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - invalid_order_state
+                          - already_refunded
+                          - ticket_checked_in
+                          - idempotency_conflict
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/ledger:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    get:
+      operationId: getLedger
+      tags:
+      - Refunds
+      summary: Get the ledger
+      description: |-
+        Owner: the whole org. A team lead (not owner): only entries of events they lead now, and `summary` covers the same entries. Staff who lead nothing get 403.
+
+        Spec: R22, R112, R113, R114, R115, R184, R215, R216.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of ledger entries plus the summary.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/LedgerEntry'
+                - type: object
+                  properties:
+                    summary:
+                      $ref: '#/components/schemas/LedgerSummary'
+                  required:
+                  - summary
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events/{eventId}/ticket-types/{ttId}/waitlist:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    - $ref: '#/components/parameters/ttId'
+    post:
+      operationId: joinWaitlist
+      tags:
+      - Waitlist
+      summary: Join a waitlist
+      description: |-
+        Any authenticated user. Needs a published event that hasn't started and `remaining` = 0. Order: 404 → `sales_closed` → `already_on_waitlist` → `not_sold_out`.
+
+        Spec: R116, R117.
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          description: Joined.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistPosition'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: 'Event not published, or the ticket type isn''t in it. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Event started, already on the list, or tickets remain. Codes: `sales_closed`, `already_on_waitlist`,
+            `not_sold_out`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - sales_closed
+                          - already_on_waitlist
+                          - not_sold_out
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    delete:
+      operationId: leaveWaitlist
+      tags:
+      - Waitlist
+      summary: Leave a waitlist
+      description: |-
+        Any authenticated user; everyone behind moves up.
+
+        Spec: R117, R118.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Left; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: 'Not on the list, or event/ticket type not published. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events/{eventId}/ticket-types/{ttId}/waitlist/me:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    - $ref: '#/components/parameters/ttId'
+    get:
+      operationId: getWaitlistPosition
+      tags:
+      - Waitlist
+      summary: My waitlist position
+      description: |-
+        Any authenticated user.
+
+        Spec: R119.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Current position.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistPosition'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: 'Not on the list (also after promotion), or event/ticket type not published. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/check-in:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: checkIn
+      tags:
+      - Attendees
+      summary: Check in a ticket
+      description: |-
+        Owner or staff who can see the event. Exactly one of two simultaneous scans succeeds. An old code after a transfer is unknown (404). Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R21, R124, R125, R126, R238.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+              required:
+              - code
+              additionalProperties: false
+      responses:
+        '200':
+          description: 'Checked in (`status: checked_in`, `checked_in_at` set).'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket:
+                    $ref: '#/components/schemas/Ticket'
+                required:
+                - ticket
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: 'Event hidden or unknown, or no ticket with this code for this event. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '409':
+          description: 'Already checked in, or void. Codes: `already_checked_in`, `ticket_void`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - already_checked_in
+                          - ticket_void
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/attendees:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    get:
+      operationId: listAttendees
+      tags:
+      - Attendees
+      summary: List attendees
+      description: |-
+        Owner or staff who can see the event. Every ticket of the event in every status, oldest first, with the current holder, status and seat. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
+
+        Spec: R21, R127, R128, R177, R230, R241.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - name: q
+        in: query
+        required: false
+        description: Case-insensitive substring of the holder's name or email; `%` and `_` match literally.
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '200':
+          description: A page of tickets.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Ticket'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: stub
+  /api/orgs/{orgId}/events/{eventId}/attendees/import:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: importAttendees
+      tags:
+      - Attendees
+      summary: Import attendees from CSV
+      description: |-
+        Owner or staff who can see the event. UTF-8 CSV with a header row `email,name,ticket_type`; each valid row issues one complimentary ticket (price, fee, tax 0; no order, no ledger entry). Invalid rows (including seated types) are reported, valid rows still imported; if valid rows exceed `remaining` the whole import is 409 `sold_out`. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        **Not implemented in this build (501).** Cut feature (F13); documented from SPEC.md.
+
+        Spec: R21, R129, R130, R131, R132, R133, R211, R229.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  contentMediaType: text/csv
+                  description: At most 1,048,576 bytes and 1,000 data rows (else 413).
+              required:
+              - file
+      responses:
+        '200':
+          description: Import result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Not enough tickets left, or the event is cancelled. Codes: `sold_out`, `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - sold_out
+                          - event_cancelled
+        '413':
+          description: 'File over 1 MB or more than 1,000 data rows. Codes: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - payload_too_large
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: cut
+  /api/orgs/{orgId}/events/{eventId}/attendees.csv:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    get:
+      operationId: exportAttendeesCsv
+      tags:
+      - Attendees
+      summary: Export attendees as CSV
+      description: |-
+        Owner or staff who can see the event. Every ticket in every status, oldest first; columns `ticket_id,email,name,ticket_type,seat,status,checked_in_at` (current holder). Cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` (formula-injection safe); RFC 4180 quoting. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
+
+        Spec: R21, R134, R135, R177, R230, R241.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: 'CSV file (`Content-Disposition: attachment`).'
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ticket_id,email,name,ticket_type,seat,status,checked_in_at
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: stub
+  /api/orgs/{orgId}/events/{eventId}/cover:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    put:
+      operationId: uploadCover
+      tags:
+      - Covers
+      summary: Upload an event cover
+      description: |-
+        Owner or staff who can see the event. PNG or JPEG only, detected from the file's bytes (not filename or Content-Type). A new upload replaces the old one. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
+
+        Spec: R21, R136, R137.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PNG or JPEG, at most 5,242,880 bytes.
+              required:
+              - file
+            encoding:
+              file:
+                contentType: image/png, image/jpeg
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cover_url:
+                    type: string
+                    description: '`/api/events/{eventId}/cover`.'
+                required:
+                - cover_url
+        '400':
+          description: 'Missing file, or not PNG/JPEG. Codes: `validation_error`, `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - validation_error
+                          - unsupported_media_type
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The event is cancelled. Codes: `event_cancelled`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+        '413':
+          description: 'File over 5 MB (5,242,880 bytes). Codes: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - payload_too_large
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: stub
+  /api/events/{eventId}/cover:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    get:
+      operationId: getCover
+      tags:
+      - Covers
+      summary: Download an event cover
+      description: |-
+        Public (no auth), published events only.
+
+        **Build status:** registered as a stub; it answers 501 `not_implemented` after authentication and the event access check. Request and response are documented from SPEC.md.
+
+        Spec: R138.
+      security: []
+      responses:
+        '200':
+          description: Image bytes with the matching Content-Type.
+          content:
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+        '404':
+          description: 'No cover, or event not published/unknown. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: stub
+  /api/orgs/{orgId}/webhooks:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    post:
+      operationId: createWebhook
+      tags:
+      - Webhooks
+      summary: Register a webhook
+      description: |-
+        Owner, or a team lead (delta-1); other staff 403. An owner's webhook is org-wide; a lead's receives only events for events the lead leads when they fire. The secret is returned only here. At most 1,000 webhooks per org (400 beyond).
+
+        Spec: R23, R140, R151, R152, R153, R185.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  minLength: 1
+                  maxLength: 2048
+                  description: http or https only, no credentials; hosts resolving to loopback, private, link-local or metadata
+                    addresses are 400 unless listed in WEBHOOK_ALLOWED_HOSTS.
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  uniqueItems: true
+                  items:
+                    $ref: '#/components/schemas/WebhookEventType'
+              required:
+              - url
+              - events
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  webhook:
+                    $ref: '#/components/schemas/Webhook'
+                  secret:
+                    type: string
+                    description: HMAC key (64 hex chars); shown only once.
+                required:
+                - webhook
+                - secret
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    get:
+      operationId: listWebhooks
+      tags:
+      - Webhooks
+      summary: List webhooks
+      description: |-
+        Owner: every webhook of the org. A team lead: only their own. Other staff 403. No secrets.
+
+        Spec: R141, R185.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of webhooks.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Webhook'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/webhooks/{webhookId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/webhookId'
+    delete:
+      operationId: deleteWebhook
+      tags:
+      - Webhooks
+      summary: Delete a webhook
+      description: |-
+        Owner, or the lead who created it (another lead's webhook is 404). Pending retries are dropped.
+
+        Spec: R142, R185.
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted; no body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/webhooks/{webhookId}/deliveries:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/webhookId'
+    get:
+      operationId: listDeliveries
+      tags:
+      - Webhooks
+      summary: List delivery attempts
+      description: |-
+        Owner, or the lead who created the webhook. One item per HTTP attempt, oldest first.
+
+        Spec: R143.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of attempts.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Delivery'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/promo-codes:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    post:
+      operationId: createPromoCode
+      tags:
+      - Promo codes
+      summary: Create a promo code
+      description: |-
+        Owner or staff who can see (cover) the event (R244). Draft events allowed; a cancelled event is 409 `event_cancelled`. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R188, R191, R192, R193, R194, R244.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  pattern: ^[A-Za-z0-9-]{4,32}$
+                  description: 4 to 32 letters, digits, hyphens; stored upper case; unique per event ignoring case.
+                discount_type:
+                  type: string
+                  enum:
+                  - percent
+                  - amount
+                discount_value:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000000
+                  description: 1 to 100 for `percent`; at least 1 (cents) for `amount` (capped at 100,000,000).
+                max_redemptions:
+                  type:
+                  - integer
+                  - 'null'
+                  minimum: 1
+                  maximum: 1000000000
+                  description: Null or omitted means unlimited.
+                ticket_type_ids:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    format: uuid
+                    description: Opaque id (a UUID).
+                  description: This event's ticket types (another event's is 400). Omitted or empty means all.
+                starts_at:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: UTC timestamp (Z or offset), or null.
+                ends_at:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: UTC timestamp or null; must be after `starts_at`.
+                active:
+                  type: boolean
+                  default: true
+              required:
+              - code
+              - discount_type
+              - discount_value
+              additionalProperties: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promo_code:
+                    $ref: '#/components/schemas/PromoCode'
+                required:
+                - promo_code
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The event is cancelled, or the code already exists for this event (ignoring case). Codes: `event_cancelled`,
+            `promo_code_taken`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+                          - promo_code_taken
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+    get:
+      operationId: listPromoCodes
+      tags:
+      - Promo codes
+      summary: List promo codes
+      description: |-
+        Owner or staff who can see the event; oldest first; works on cancelled events. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R189, R244.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of promo codes.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/PromoCode'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/orgs/{orgId}/events/{eventId}/promo-codes/{promoId}:
+    parameters:
+    - $ref: '#/components/parameters/orgId'
+    - $ref: '#/components/parameters/eventId'
+    - $ref: '#/components/parameters/promoId'
+    patch:
+      operationId: updatePromoCode
+      tags:
+      - Promo codes
+      summary: Update a promo code
+      description: |-
+        Owner or staff who can see the event. Only `max_redemptions`, `ends_at` and `active` can change (any other field, or an empty body, is 400). Promo codes can't be deleted. Order: 404 event → 404 promo → 400 → 409 `event_cancelled` → 409 `max_redemptions_below_used`. Delta-1 team visibility: org owners and staff in no team see every event; staff in at least one team see only events they cover (no team, or a team in the subtree of one of their teams). An event the caller can't see is 404, not 403 (R176).
+
+        Spec: R190, R195, R244.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                max_redemptions:
+                  type:
+                  - integer
+                  - 'null'
+                  minimum: 1
+                  maximum: 1000000000
+                  description: Null means unlimited; below current `redemptions` is 409.
+                ends_at:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 40
+                  pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$
+                  description: UTC timestamp or null (clears); must stay after `starts_at`.
+                active:
+                  type: boolean
+              minProperties: 1
+              additionalProperties: false
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  promo_code:
+                    $ref: '#/components/schemas/PromoCode'
+                required:
+                - promo_code
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'The event is cancelled, or `max_redemptions` is below the current `redemptions`. Codes: `event_cancelled`,
+            `max_redemptions_below_used`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - event_cancelled
+                          - max_redemptions_below_used
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: implemented
+  /api/events/{eventId}/ticket-types/{ttId}/seats:
+    parameters:
+    - $ref: '#/components/parameters/eventId'
+    - $ref: '#/components/parameters/ttId'
+    get:
+      operationId: listSeats
+      tags:
+      - Seats
+      summary: Seat map
+      description: |-
+        Public (no auth), published events only. Seats in the order they were created; a seat held by an expired pending order shows `available`.
+
+        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
+
+        Spec: R222.
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of seats.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Page'
+                - type: object
+                  properties:
+                    items:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Seat'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          description: 'Event not published, or the ticket type isn''t in it. Codes: `not_found`.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - not_found
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: not-registered
+  /api/tickets/{ticketId}/transfer:
+    parameters:
+    - $ref: '#/components/parameters/ticketId'
+    post:
+      operationId: transferTicket
+      tags:
+      - Tickets
+      summary: Transfer a ticket
+      description: |-
+        Current holder only (authenticated user whose email matches `holder_email`, ignoring case); anyone else, the buyer included once the ticket is passed on, gets 404. Sets the new holder, issues a new code (the old one stops working), adds 1 to `transfer_count`; keeps id, order, seat and prices. Allowed only for a `valid` ticket while the event is published and hasn't started, at most 3 times. The response has no `code`. Fires `ticket.transferred`. Order: 404 → 400 → `ticket_void` → `ticket_checked_in` → `transfer_closed` → `transfer_limit_reached`.
+
+        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
+
+        Spec: R231, R233, R234, R235, R236, R237, R238, R240, R242.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to_email:
+                  type: string
+                  maxLength: 254
+                  pattern: ^[^\s@]+@[^\s@]+$
+                  description: Recipient email; must differ from the current holder's (ignoring case). No account needed.
+              required:
+              - to_email
+              additionalProperties: false
+      responses:
+        '200':
+          description: Transferred.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket:
+                    $ref: '#/components/schemas/Ticket'
+                required:
+                - ticket
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 'Ticket void or checked in, event not published or started, or already transferred 3 times. Codes:
+            `ticket_void`, `ticket_checked_in`. SPEC also defines `transfer_closed`, `transfer_limit_reached` here; those
+            codes are not yet in `src/http/errors.ts`, so this build cannot return them.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Error'
+                - type: object
+                  properties:
+                    error:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          enum:
+                          - ticket_void
+                          - ticket_checked_in
+          x-planned-error-codes:
+          - transfer_closed
+          - transfer_limit_reached
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: not-registered
+  /api/tickets/{ticketId}:
+    parameters:
+    - $ref: '#/components/parameters/ticketId'
+    get:
+      operationId: getTicket
+      tags:
+      - Tickets
+      summary: Get a ticket
+      description: |-
+        Current holder only (email match, ignoring case), with `code`; anyone else 404.
+
+        **Build status:** not registered in this build (the router answers 404 `not_found` for this path). Documented from SPEC.md and its decisions table.
+
+        Spec: R232, R241.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: The ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket:
+                    $ref: '#/components/schemas/Ticket'
+                required:
+                - ticket
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-implementation-status: not-registered
+webhooks:
+  order.paid:
+    post:
+      operationId: onOrderPaid
+      tags:
+      - Webhook deliveries
+      summary: An order became paid
+      description: '`order.paid` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every subscribed
+        webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded in the triggering
+        transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect (never followed),
+        or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS × 2^(attempt
+        − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderPaidPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+  order.refunded:
+    post:
+      operationId: onOrderRefunded
+      tags:
+      - Webhook deliveries
+      summary: An order was refunded
+      description: '`order.refunded` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every subscribed
+        webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded in the triggering
+        transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect (never followed),
+        or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS × 2^(attempt
+        − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRefundedPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+  ticket.checked_in:
+    post:
+      operationId: onTicketCheckedIn
+      tags:
+      - Webhook deliveries
+      summary: A ticket was checked in
+      description: '`ticket.checked_in` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every
+        subscribed webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded
+        in the triggering transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect
+        (never followed), or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS
+        × 2^(attempt − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCheckedInPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+  waitlist.promoted:
+    post:
+      operationId: onWaitlistPromoted
+      tags:
+      - Webhook deliveries
+      summary: A waitlisted user was promoted
+      description: '`waitlist.promoted` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every
+        subscribed webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded
+        in the triggering transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect
+        (never followed), or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS
+        × 2^(attempt − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaitlistPromotedPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+  event.cancelled:
+    post:
+      operationId: onEventCancelled
+      tags:
+      - Webhook deliveries
+      summary: An event was cancelled
+      description: '`event.cancelled` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every subscribed
+        webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded in the triggering
+        transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect (never followed),
+        or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS × 2^(attempt
+        − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCancelledPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+  ticket.transferred:
+    post:
+      operationId: onTicketTransferred
+      tags:
+      - Webhook deliveries
+      summary: A ticket was transferred
+      description: '`ticket.transferred` delivery. Sent as `POST` with a JSON body `{id, type, created_at, data}` to every
+        subscribed webhook (lead-scoped webhooks only for events their creator leads at fire time). Asynchronous: recorded
+        in the triggering transaction (outbox) and never slows or fails it. Any 2xx is success. A non-2xx status, a redirect
+        (never followed), or no response within 5 seconds is a failure; up to 5 attempts in total, waiting `WEBHOOK_RETRY_BASE_SECONDS
+        × 2^(attempt − 1)` after each failure. `id` is the same on every retry. Ticket codes never appear in payloads.'
+      security: []
+      parameters:
+      - name: X-Gatehouse-Timestamp
+        in: header
+        required: true
+        description: Unix time in seconds when this attempt was signed.
+        schema:
+          type: string
+          pattern: ^[0-9]+$
+      - name: X-Gatehouse-Signature
+        in: header
+        required: true
+        description: '`sha256=<hex>`: lowercase hex HMAC-SHA256, keyed with the webhook secret, of `<X-Gatehouse-Timestamp>.<raw
+          request body>`.'
+        schema:
+          type: string
+          pattern: ^sha256=[0-9a-f]{64}$
+      - name: User-Agent
+        in: header
+        required: false
+        description: '`Gatehouse-Webhooks/1`.'
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketTransferredPayload'
+      responses:
+        2XX:
+          description: Delivered; no further attempts.
+        4XX:
+          description: Failure; retried per the backoff schedule.
+        default:
+          description: Any other non-2xx status, redirect or timeout is a failure and is retried.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Opaque token from register/login, valid 24 h; `Authorization: Bearer <token>`.'
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+      - validation_error
+      - invalid_local_time
+      - invalid_card
+      - max_per_order_exceeded
+      - unsupported_media_type
+      - team_too_deep
+      - team_cycle
+      - invalid_promo_code
+      - unauthenticated
+      - payment_declined
+      - forbidden
+      - not_found
+      - email_taken
+      - slug_taken
+      - already_member
+      - last_owner
+      - no_ticket_types
+      - event_cancelled
+      - quantity_below_sold
+      - sold_out
+      - sales_closed
+      - idempotency_conflict
+      - invalid_order_state
+      - already_refunded
+      - ticket_checked_in
+      - not_sold_out
+      - already_on_waitlist
+      - already_checked_in
+      - ticket_void
+      - team_not_empty
+      - promo_code_taken
+      - promo_code_exhausted
+      - promo_code_already_used
+      - max_redemptions_below_used
+      - payload_too_large
+      - rate_limited
+      - internal_error
+      - not_implemented
+      - service_unavailable
+      description: Every error code this build can return (src/http/errors.ts). `internal_error`, `not_implemented` and `service_unavailable`
+        are not in the SPEC table (D21).
+    FieldIssue:
+      type: object
+      properties:
+        path:
+          type: string
+          description: Dotted field path, `(body)` for the whole body, or a parameter name.
+        message:
+          type: string
+      required:
+      - path
+      - message
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              $ref: '#/components/schemas/ErrorCode'
+            message:
+              type: string
+              description: Human-readable; never a stack trace or SQL error.
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/FieldIssue'
+              description: Field issues; only on some 400 `validation_error` responses.
+          required:
+          - code
+          - message
+      required:
+      - error
+      description: Body of every non-2xx response (R10).
+    Page:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {}
+          description: Oldest first (R15).
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Pass as `?cursor=` for the next page; null on the last page.
+      required:
+      - items
+      - next_cursor
+      description: Envelope of every list endpoint (R14). Operations narrow `items`.
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        email:
+          type: string
+          description: As registered.
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - email
+      - name
+      - created_at
+      description: Never includes a password hash or token (R38).
+    Role:
+      type: string
+      enum:
+      - owner
+      - staff
+      description: Org role.
+    TeamRole:
+      type: string
+      enum:
+      - lead
+      - member
+      description: Team role (delta-1).
+    Org:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        name:
+          type: string
+        slug:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - name
+      - slug
+      - created_at
+    OrgWithRole:
+      allOf:
+      - $ref: '#/components/schemas/Org'
+      - type: object
+        properties:
+          role:
+            $ref: '#/components/schemas/Role'
+        required:
+        - role
+      description: An org with the caller's role in it (R41).
+    Member:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - user
+      - role
+    Team:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        org_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        name:
+          type: string
+        parent_team_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Parent team; null for a root team.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - org_id
+      - name
+      - parent_team_id
+      - created_at
+    TeamMember:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          $ref: '#/components/schemas/TeamRole'
+      required:
+      - user
+      - role
+    TeamMembership:
+      type: object
+      properties:
+        team_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          $ref: '#/components/schemas/TeamRole'
+      required:
+      - team_id
+      - user
+      - role
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        org_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        team_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Owning team; null means no team (R179). Also on public routes.
+        tax_rate_bps:
+          type: integer
+          minimum: 0
+          maximum: 2500
+          description: Tax rate in basis points (R204).
+        title:
+          type: string
+        description:
+          type: string
+        timezone:
+          type: string
+          description: IANA time zone name.
+        starts_at_local:
+          type: string
+          description: '`YYYY-MM-DDTHH:MM` (seconds only if non-zero).'
+        ends_at_local:
+          type: string
+          description: '`YYYY-MM-DDTHH:MM` (seconds only if non-zero).'
+        starts_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        ends_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        status:
+          type: string
+          enum:
+          - draft
+          - published
+          - cancelled
+        cover_url:
+          type:
+          - string
+          - 'null'
+          description: '`/api/events/{eventId}/cover` once a cover exists, else null (R139).'
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - org_id
+      - team_id
+      - tax_rate_bps
+      - title
+      - description
+      - timezone
+      - starts_at_local
+      - ends_at_local
+      - starts_at
+      - ends_at
+      - status
+      - cover_url
+      - created_at
+    TicketType:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        name:
+          type: string
+        price_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: Service fee per ticket (R203).
+        seated:
+          type: boolean
+          description: Delta-2 (R221). Not yet returned by this build (F22).
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: For seated types, the number of seats.
+        max_per_order:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        sales_start:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        sales_end:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        remaining:
+          type: integer
+          minimum: 0
+          description: quantity minus sold minus held by unexpired pending orders (R67); for seated types, available seats.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - event_id
+      - name
+      - price_cents
+      - fee_cents
+      - quantity
+      - max_per_order
+      - sales_start
+      - sales_end
+      - remaining
+      - created_at
+    EventDetail:
+      type: object
+      properties:
+        event:
+          $ref: '#/components/schemas/Event'
+        ticket_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketType'
+          description: Every ticket type of the event, oldest first.
+      required:
+      - event
+      - ticket_types
+    OrderItem:
+      type: object
+      properties:
+        ticket_type_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        quantity:
+          type: integer
+          minimum: 1
+        seats:
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+          description: 'Delta-2: seat labels for a seated line, null for unseated. Not yet returned by this build (F22).'
+        unit_price_cents:
+          type: integer
+          minimum: 0
+          description: Ticket type price at order creation.
+        unit_discount_cents:
+          type: integer
+          minimum: 0
+          description: Promo discount per ticket (0 without a code).
+        unit_fee_cents:
+          type: integer
+          minimum: 0
+          description: Fee per ticket at order creation.
+        unit_tax_cents:
+          type: integer
+          minimum: 0
+          description: 'Tax per ticket: round-half-up of (price - discount + fee) x bps / 10000.'
+      required:
+      - ticket_type_id
+      - quantity
+      - unit_price_cents
+      - unit_discount_cents
+      - unit_fee_cents
+      - unit_tax_cents
+      description: One line per ticket type, sorted by ticket type id; a price snapshot that never changes (R205, R209).
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        user_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        promo_code:
+          type:
+          - string
+          - 'null'
+          description: 'Delta-2: the redeemed code in upper case, or null. Not yet returned by this build (F21).'
+        subtotal_cents:
+          type: integer
+          minimum: 0
+          description: Ticket prices before discount.
+        discount_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        fees_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        tax_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        total_cents:
+          type: integer
+          minimum: 0
+          description: subtotal - discount + fees + tax (R207).
+        status:
+          type: string
+          enum:
+          - pending
+          - paid
+          - cancelled
+          - expired
+          - partially_refunded
+          - refunded
+          description: A pending order past `expires_at` reads as `expired`.
+        expires_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        card_last4:
+          type:
+          - string
+          - 'null'
+          description: Set on card payment only.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - user_id
+      - event_id
+      - items
+      - subtotal_cents
+      - discount_cents
+      - fees_cents
+      - tax_cents
+      - total_cents
+      - status
+      - expires_at
+      - card_last4
+      - created_at
+    TicketWithoutCode:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        order_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Null for a complimentary (CSV-imported) ticket.
+        ticket_type_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        holder_email:
+          type: string
+          description: Current holder; defaults to the buyer's email (R103).
+        holder_name:
+          type:
+          - string
+          - 'null'
+          description: Buyer's name at purchase; after a transfer the recipient's account name, or null if they have none
+            (D36).
+        seat:
+          type:
+          - string
+          - 'null'
+          description: Delta-2 seat label, null for unseated types. Not yet returned by this build (F22).
+        status:
+          type: string
+          enum:
+          - valid
+          - void
+          - checked_in
+        price_paid_cents:
+          type: integer
+          minimum: 0
+          description: Ticket type price minus any promo discount, fixed at order creation.
+        fee_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        tax_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        refunded_cents:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: 'Null unless void: refund = price_paid + tax; event cancel = price_paid + fee + tax; comps 0.'
+        transfer_count:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: 'Delta-2 (R237): times transferred. Not yet returned by this build (F23).'
+        checked_in_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - order_id
+      - ticket_type_id
+      - event_id
+      - holder_email
+      - holder_name
+      - status
+      - price_paid_cents
+      - fee_cents
+      - tax_cents
+      - refunded_cents
+      - checked_in_at
+      - created_at
+      description: 'A ticket as webhooks send it: never has `code` (R146).'
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        order_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Null for a complimentary (CSV-imported) ticket.
+        ticket_type_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        holder_email:
+          type: string
+          description: Current holder; defaults to the buyer's email (R103).
+        holder_name:
+          type:
+          - string
+          - 'null'
+          description: Buyer's name at purchase; after a transfer the recipient's account name, or null if they have none
+            (D36).
+        seat:
+          type:
+          - string
+          - 'null'
+          description: Delta-2 seat label, null for unseated types. Not yet returned by this build (F22).
+        status:
+          type: string
+          enum:
+          - valid
+          - void
+          - checked_in
+        price_paid_cents:
+          type: integer
+          minimum: 0
+          description: Ticket type price minus any promo discount, fixed at order creation.
+        fee_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        tax_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        refunded_cents:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: 'Null unless void: refund = price_paid + tax; event cancel = price_paid + fee + tax; comps 0.'
+        transfer_count:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: 'Delta-2 (R237): times transferred. Not yet returned by this build (F23).'
+        checked_in_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        code:
+          type: string
+          description: Check-in code (>= 128 bits of randomness). Present only for the current holder and for org owners/staff
+            who can see the event; absent (key omitted) for a buyer's ticket someone else now holds, in the transfer response,
+            and in webhooks (SPEC §4 "Who sees code", R241).
+      required:
+      - id
+      - order_id
+      - ticket_type_id
+      - event_id
+      - holder_email
+      - holder_name
+      - status
+      - price_paid_cents
+      - fee_cents
+      - tax_cents
+      - refunded_cents
+      - checked_in_at
+      - created_at
+    OrderWithTickets:
+      type: object
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+        tickets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ticket'
+          description: Empty until the order is paid.
+      required:
+      - order
+      - tickets
+    Refund:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        order_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        ticket_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            description: Opaque id (a UUID).
+          description: Sorted.
+        amount_cents:
+          type: integer
+          minimum: 0
+          description: Sum of the tickets' `refunded_cents` (price_paid + tax; fees kept).
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - order_id
+      - ticket_ids
+      - amount_cents
+      - created_at
+    LedgerEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        org_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        order_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        type:
+          type: string
+          enum:
+          - payment
+          - refund
+        amount_cents:
+          type: integer
+          minimum: 0
+          description: Integer cents.
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - org_id
+      - order_id
+      - type
+      - amount_cents
+      - created_at
+      description: Append-only (R113).
+    LedgerSummary:
+      type: object
+      properties:
+        gross_cents:
+          type: integer
+          minimum: 0
+          description: Sum of payment entries.
+        refunded_cents:
+          type: integer
+          minimum: 0
+          description: Sum of refund entries.
+        net_cents:
+          type: integer
+          description: gross_cents - refunded_cents.
+        fees_cents:
+          type: integer
+          minimum: 0
+          description: Fees charged and not refunded (event cancel refunds fees).
+        tax_cents:
+          type: integer
+          minimum: 0
+          description: Tax charged and not refunded.
+      required:
+      - gross_cents
+      - refunded_cents
+      - net_cents
+      - fees_cents
+      - tax_cents
+      description: Covers the caller's whole ledger scope, whatever page is returned.
+    WebhookEventType:
+      type: string
+      enum:
+      - order.paid
+      - order.refunded
+      - ticket.checked_in
+      - waitlist.promoted
+      - event.cancelled
+      - ticket.transferred
+    Webhook:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        url:
+          type: string
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookEventType'
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - url
+      - events
+      - created_at
+      description: Never includes the secret.
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        webhook_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: The webhook event's id (the payload `id`), not a Gatehouse event.
+        type:
+          $ref: '#/components/schemas/WebhookEventType'
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 5
+        status_code:
+          type:
+          - integer
+          - 'null'
+          description: HTTP status, or null when there was no response (timeout, connection error, blocked address).
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - webhook_id
+      - event_id
+      - type
+      - attempt
+      - status_code
+      - created_at
+      description: One HTTP delivery attempt (R143).
+    PromoCode:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        event_id:
+          type: string
+          format: uuid
+          description: Opaque id (a UUID).
+        code:
+          type: string
+          description: Upper case.
+        discount_type:
+          type: string
+          enum:
+          - percent
+          - amount
+        discount_value:
+          type: integer
+          minimum: 1
+        max_redemptions:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: Null means unlimited.
+        ticket_type_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            description: Opaque id (a UUID).
+          description: Empty means every ticket type of the event.
+        starts_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        ends_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: UTC ISO 8601 to the second with `Z`, e.g. `2027-03-14T14:00:00Z`.
+        active:
+          type: boolean
+        redemptions:
+          type: integer
+          minimum: 0
+          description: Live redemptions (pending unexpired or paid orders).
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+      required:
+      - id
+      - event_id
+      - code
+      - discount_type
+      - discount_value
+      - max_redemptions
+      - ticket_type_ids
+      - starts_at
+      - ends_at
+      - active
+      - redemptions
+      - created_at
+      description: Delta-2 (R188-R195).
+    Seat:
+      type: object
+      properties:
+        label:
+          type: string
+          description: As created.
+        status:
+          type: string
+          enum:
+          - available
+          - held
+          - sold
+      required:
+      - label
+      - status
+      description: Delta-2 seat map entry (R222).
+    WaitlistPosition:
+      type: object
+      properties:
+        position:
+          type: integer
+          minimum: 1
+          description: 1 + the number of entries ahead (R117).
+      required:
+      - position
+    ImportResult:
+      type: object
+      properties:
+        imported:
+          type: integer
+          minimum: 0
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              row:
+                type: integer
+                minimum: 1
+                description: Data row number, counting from 1.
+              reason:
+                type: string
+            required:
+            - row
+            - reason
+      required:
+      - imported
+      - errors
+    OrderPaidPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: order.paid
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            order:
+              $ref: '#/components/schemas/Order'
+          required:
+          - order
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: 'Fired whenever an order becomes paid: card payment, free order, free waitlist promotion.'
+    OrderRefundedPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: order.refunded
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            order:
+              $ref: '#/components/schemas/Order'
+            refund:
+              $ref: '#/components/schemas/Refund'
+          required:
+          - order
+          - refund
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: Fired per refund, and per refunded order when an event is cancelled.
+    TicketCheckedInPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: ticket.checked_in
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            ticket:
+              $ref: '#/components/schemas/TicketWithoutCode'
+          required:
+          - ticket
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: Fired on a successful check-in.
+    WaitlistPromotedPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: waitlist.promoted
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            order:
+              $ref: '#/components/schemas/Order'
+            ticket_type_id:
+              type: string
+              format: uuid
+              description: Opaque id (a UUID).
+            user_id:
+              type: string
+              format: uuid
+              description: Opaque id (a UUID).
+          required:
+          - order
+          - ticket_type_id
+          - user_id
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: Fired when the first person in line gets an order for a released unit.
+    EventCancelledPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: event.cancelled
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            event:
+              $ref: '#/components/schemas/Event'
+          required:
+          - event
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: Fired after the cancel cascade's `order.refunded` events.
+    TicketTransferredPayload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique per webhook event; the same on every retry (R145).
+        type:
+          type: string
+          const: ticket.transferred
+        created_at:
+          type: string
+          format: date-time
+          description: UTC ISO 8601 with milliseconds and `Z`, e.g. `2027-03-14T14:00:00.000Z`.
+        data:
+          type: object
+          properties:
+            ticket:
+              $ref: '#/components/schemas/TicketWithoutCode'
+            from_email:
+              type: string
+            to_email:
+              type: string
+          required:
+          - ticket
+          - from_email
+          - to_email
+      required:
+      - id
+      - type
+      - created_at
+      - data
+      description: Fired on a ticket transfer (delta-2, R240). Transfers are not yet built (F23).
+  responses:
+    ValidationError:
+      description: 'Invalid input: bad JSON, wrong types, unknown fields, out-of-range values, bad `limit`/`cursor`. Codes:
+        `validation_error`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - validation_error
+    Unauthenticated:
+      description: 'Missing, malformed, expired or logged-out bearer token. Codes: `unauthenticated`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - unauthenticated
+    Forbidden:
+      description: 'Authenticated member without the right role for this action. Codes: `forbidden`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - forbidden
+    NotFound:
+      description: 'Unknown resource, a malformed (non-UUID) path id, a resource of another tenant, or one the caller may
+        not see. Codes: `not_found`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - not_found
+    PayloadTooLarge:
+      description: 'Request body over 1 MB (1,048,576 bytes). Codes: `payload_too_large`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - payload_too_large
+    ServiceUnavailable:
+      description: 'Overloaded (database pool exhausted or statement timeout); retry after the given delay. Code: `service_unavailable`.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - service_unavailable
+    NotImplemented:
+      description: 'This route is registered but not built in this build. Codes: `not_implemented`.'
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                      enum:
+                      - not_implemented
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size. Default 50; values over 100 are treated as 100; under 1 or non-integer is 400 `validation_error`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque `next_cursor` from the previous page of the same list. A cursor the server didn't issue for this
+        list is 400 `validation_error`.
+      schema:
+        type: string
+        maxLength: 512
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Required. 1 to 255 printable ASCII characters (else 400 `validation_error`). Scoped per user and operation,
+        remembered 48 h. Same key + same body replays the stored 2xx response verbatim; same key + different body is 409 `idempotency_conflict`;
+        failed requests don't use up the key.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: ^[\x20-\x7E]{1,255}$
+    orgId:
+      name: orgId
+      in: path
+      required: true
+      description: Organization id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    eventId:
+      name: eventId
+      in: path
+      required: true
+      description: Event id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    ttId:
+      name: ttId
+      in: path
+      required: true
+      description: Ticket type id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    userId:
+      name: userId
+      in: path
+      required: true
+      description: User id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    teamId:
+      name: teamId
+      in: path
+      required: true
+      description: Team id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    orderId:
+      name: orderId
+      in: path
+      required: true
+      description: Order id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    webhookId:
+      name: webhookId
+      in: path
+      required: true
+      description: Webhook id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    promoId:
+      name: promoId
+      in: path
+      required: true
+      description: Promo code id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+    ticketId:
+      name: ticketId
+      in: path
+      required: true
+      description: Ticket id. Must be a UUID; anything else is 404 `not_found`.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying (1).
+      schema:
+        type: integer
+        minimum: 1

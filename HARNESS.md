@@ -132,6 +132,14 @@ flowchart LR
   (deny rules and hooks still apply). Accept the trust dialog once at T=0.
 - Skills were rehearsed only partly before the event (see test results).
 - `semgrep --config auto` downloads rules, so it is advisory and fails soft offline.
+- `docs/openapi.yaml` is checked two ways, and neither covers field shapes.
+  `src/openapi.test.ts` (part of the unit tests) checks that documented and
+  registered routes match (minus a `PENDING` list for routes not built yet),
+  that every `$ref` resolves, and that `x-error-codes` equals
+  `src/http/errors.ts`. Redocly (`npx --yes @redocly/cli@2.87.0 lint
+  docs/openapi.yaml`, run by hand; `/ship` requires zero errors) checks the
+  YAML against the OpenAPI schema. Request and response field rules are
+  written from the code and kept current by hand; nothing compares them.
 - Claude Code 2.1.337 has a built-in `/ship` (`ship-local`, commit + PR) that
   takes precedence over a project skill named `/ship`; the interactive CLI showed
   "Not loaded: your /ship". `.claude/settings.json` turns the built-in off with

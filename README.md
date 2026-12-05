@@ -96,6 +96,8 @@ Diagrams in `docs/ARCHITECTURE.md`: [core tables](docs/ARCHITECTURE.md#core-tabl
 [order create and pay](docs/ARCHITECTURE.md#order-create-and-pay). See `docs/ARCHITECTURE.md` for components, the data model,
 request flow and concurrency, and `docs/API.md` for the endpoints as built.
 
+API reference: `docs/openapi.yaml` (OpenAPI 3.1, incl. webhook payloads).
+
 ```
 src/
   server.ts        entry: config → migrate → listen

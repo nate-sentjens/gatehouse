@@ -1,5 +1,9 @@
 import multipart from "@fastify/multipart";
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyServerOptions,
+  type RouteOptions,
+} from "fastify";
 import type { AppContext } from "./context.js";
 import { registerAuth } from "./http/auth.js";
 import { registerIdParamGuard } from "./http/params.js";
@@ -15,6 +19,8 @@ export const MAX_UPLOAD_BYTES = 5_242_880;
 
 export interface BuildOptions {
   logger?: FastifyServerOptions["logger"];
+  /** Called for every route as it is registered (src/openapi.test.ts lists them). */
+  onRoute?: (route: RouteOptions) => void;
 }
 
 /** Structured JSON logs; credentials are redacted (R155). Bodies are never logged. */
@@ -75,6 +81,7 @@ export async function buildApp(ctx: AppContext, opts: BuildOptions = {}): Promis
     void reply.status(status).send(body);
   });
 
+  if (opts.onRoute) app.addHook("onRoute", opts.onRoute);
   await app.register(apiRoutes, { prefix: "/api" });
   return app;
 }
