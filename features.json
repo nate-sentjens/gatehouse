@@ -904,8 +904,21 @@
       "repo.test.ts > R156: no obvious hardcoded secrets in tracked source",
       "repo.test.ts > R158: README.md, HARNESS.md and DECISIONS.md exist; README covers architecture, tests and limitations"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "nfr.test.ts > R154: p95 under 500 ms for 50 concurrent order creations",
+        "nfr.test.ts > R154: p95 under 500 ms for 50 concurrent public event list and detail reads",
+        "nfr.test.ts > R155: auth responses expose the token only where issued, never the password",
+        "nfr.test.ts > R155: member lists and orders never carry secrets or the full card number",
+        "nfr.test.ts > R155: webhook secrets are shown only at creation",
+        "repo.test.ts > R156: no .env is committed and compose does not need one",
+        "repo.test.ts > R156: no obvious hardcoded secrets in tracked source",
+        "repo.test.ts > R158: README.md, HARNESS.md and DECISIONS.md exist; README covers architecture, tests and limitations"
+      ],
+      "check": "check.sh --full green (360 contract tests, F15 in scope); load.sh on a fresh DB: every R154 route p95 < 120 ms, 0 failures; security.sh gitleaks clean",
+      "commit": "c6e1b85"
+    }
   },
   {
     "id": "F16",

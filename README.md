@@ -188,7 +188,7 @@ See `HARNESS.md`.
 | F12 Event cancellation cascade                                                 | R69–R73                    | 5              | passing (`d1b9b4e`) |
 | F13 Attendee CSV import and export                                             | R129–R135                  | 14             | passing (`b0df930`) |
 | F14 Event cover images                                                         | R136–R139                  | 8              | passing (`411189b`) |
-| F15 Non-functional                                                             | R154–R156, R158            | 8              | not yet             |
+| F15 Non-functional                                                             | R154–R156, R158            | 8              | passing (`c6e1b85`) |
 | F16 Permission matrix across org routes (slice after F4-F13)                   | R18–R27                    | 29             | passing (`ea4680b`) |
 | F17 Teams and team membership (delta-1)                                        | R159–R171, R187            | 19             | passing (`3243d4f`) |
 | F18 Team-scoped event access and event team_id (delta-1)                       | R172–R182                  | 11             | passing (`415e30d`) |
@@ -198,7 +198,7 @@ See `HARNESS.md`.
 | F22 Reserved seats                                                             | R217–R230                  | 10             | passing (`cbca29c`) |
 | F23 Ticket transfers, code visibility and transfer races (delta-2)             | R231–R243                  | 12             | passing (`0a7cb2f`) |
 
-Passing: 22 of 23 features. Generated from
+Passing: 23 of 23 features. Generated from
 `features.json` by `scripts/traceability.sh`; test names per feature are listed there.
 
 <!-- traceability:end -->
