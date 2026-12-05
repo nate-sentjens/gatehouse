@@ -1094,8 +1094,26 @@
       "commerce.test.ts > R236 R245: the fourth transfer returns 409 transfer_limit_reached",
       "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
     ],
-    "passes": false,
-    "evidence": null
+    "passes": true,
+    "evidence": {
+      "tests": [
+        "commerce.test.ts > R188 R191 R192 R193 R194 R245: create returns the code in upper case with every field; bad fields are 400; duplicates 409 promo_code_taken",
+        "commerce.test.ts > R189 R190: list promo codes; PATCH changes only max_redemptions, ends_at and active",
+        "commerce.test.ts > R195: lowering max_redemptions below redemptions returns 409 max_redemptions_below_used",
+        "commerce.test.ts > R196 R245: unknown, inactive, out-of-window and non-applicable codes all return 400 invalid_promo_code with the same message",
+        "commerce.test.ts > R197 R245: a code that reached max_redemptions returns 409 promo_code_exhausted",
+        "commerce.test.ts > R198 R199 R245: one redemption per user; cancelling an unpaid order releases it; refunds never do",
+        "commerce.test.ts > R199: an order that expires unpaid releases its redemption",
+        "commerce.test.ts > R200: 20 users at once against max_redemptions 5 \u2192 exactly 5 orders; redemptions = 5",
+        "commerce.test.ts > R200: one user sending 10 orders with the same code at once gets exactly one",
+        "commerce.test.ts > R201: the code is part of the idempotency body; a replay doesn't redeem again",
+        "commerce.test.ts > R244: staff in teams get 404 on promo routes of events they don't cover",
+        "commerce.test.ts > R206: percent discounts floor per ticket, amount discounts cap at the price, only eligible types, never fees"
+      ],
+      "check": "check.sh --full green (236 contract tests)",
+      "commit": "8381364",
+      "pending": "R224 R245 and R236 R245 tests (seat_unavailable, transfer_limit_reached) run with F22/F23; the 8381364 commit body wrongly lists them as green"
+    }
   },
   {
     "id": "F22",
