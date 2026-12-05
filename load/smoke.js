@@ -2,8 +2,8 @@
 // dataset first (scripts/load-seed.sh: one org with 100 events, 10,000
 // tickets, 5,000 ledger entries). 50 concurrent clients hit the public event
 // list and detail, order detail, the org order list, the ledger and order
-// creation on one ticket type. Lists use the default limit. Thresholds: p95
-// < 500 ms per endpoint, no 5xx. F10 adds the attendee list.
+// creation on one ticket type, plus the attendee list (F10). Lists use the
+// default limit. Thresholds: p95 < 500 ms per endpoint, no 5xx.
 import http from "k6/http";
 import { check, fail } from "k6";
 
@@ -18,6 +18,7 @@ const ENDPOINTS = [
   "order_detail",
   "org_orders",
   "ledger",
+  "attendees",
   "order_create",
 ];
 
@@ -106,6 +107,14 @@ export default function (d) {
   hit(
     http.get(`${API}/orgs/${d.orgId}/ledger`, { headers: auth(d.owner), tags: { name: "ledger" } }),
     "ledger",
+    200,
+  );
+  hit(
+    http.get(`${API}/orgs/${d.orgId}/events/${pick(d.eventIds)}/attendees`, {
+      headers: auth(d.owner),
+      tags: { name: "attendees" },
+    }),
+    "attendees",
     200,
   );
   const key = `load-${__VU}-${__ITER}-${Math.random().toString(36).slice(2)}`;
